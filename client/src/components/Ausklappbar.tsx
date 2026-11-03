@@ -91,6 +91,7 @@ export function Abschnitt({
   bleibend,
   children,
   anfangEingeklappt = false,
+  eingeklapptFlaeche,
 }: {
   titel: string;
   kennung: string;
@@ -100,6 +101,7 @@ export function Abschnitt({
   bleibend?: ReactNode;
   children: ReactNode;
   anfangEingeklappt?: boolean;
+  eingeklapptFlaeche?: string;
 }) {
   const schluessel = `${SPEICHER_PRAEFIX}${kennung}`;
   const [eingeklappt, setEingeklappt] = useState(() => startEingeklappt(schluessel, anfangEingeklappt));
@@ -108,17 +110,27 @@ export function Abschnitt({
     setEingeklappt(zu);
   };
 
+  const kopf = (
+    <EinklappKopf
+      titel={titel}
+      offen={!eingeklappt}
+      onToggle={() => setze(!eingeklappt)}
+      zusatz={zusatz}
+      info={info}
+      aktion={aktion}
+      beimOeffnen={() => setze(false)}
+    />
+  );
+
   return (
     <section id={kennung} className="space-y-2">
-      <EinklappKopf
-        titel={titel}
-        offen={!eingeklappt}
-        onToggle={() => setze(!eingeklappt)}
-        zusatz={zusatz}
-        info={info}
-        aktion={aktion}
-        beimOeffnen={() => setze(false)}
-      />
+      {eingeklappt && eingeklapptFlaeche ? (
+        <div data-flaeche="" className={eingeklapptFlaeche}>
+          {kopf}
+        </div>
+      ) : (
+        kopf
+      )}
       {bleibend}
       {!eingeklappt && children}
     </section>

@@ -32,7 +32,7 @@ import {
 
 export const INFO_LABELS = 'Ein Label geht vor dem Projekt. Hat eine Aufgabe mehrere, gilt das oberste.';
 
-const LABEL_FLAECHE = `${FLAECHEN_RAHMEN} bg-transparent px-4 md:overflow-hidden md:rounded-lg md:border md:border-rand md:bg-flaeche md:px-0`;
+const LABEL_FLAECHE = `${FLAECHEN_RAHMEN} bg-transparent px-4 md:overflow-hidden md:rounded-lg md:border md:border-rand md:bg-flaeche`;
 
 type Wahl =
   | { art: 'standard' }
@@ -224,8 +224,13 @@ export function TodoistZuordnungen({ status }: { status: TodoistStatus }) {
         </div>
       </FlaechenRahmen>
       <div className="mt-6">
-        <div data-flaeche="" className={LABEL_FLAECHE}>
-        <Abschnitt titel="Labels" kennung="todoist-labels" info={INFO_LABELS} anfangEingeklappt>
+        <Abschnitt
+          titel="Labels"
+          kennung="todoist-labels"
+          info={INFO_LABELS}
+          anfangEingeklappt
+          eingeklapptFlaeche={LABEL_FLAECHE}
+        >
         <FlaechenRahmen>
           <Spaltenkopf links="Mit Label" />
           {status.labels.length === 0 ? (
@@ -266,7 +271,6 @@ export function TodoistZuordnungen({ status }: { status: TodoistStatus }) {
           </button>
         ) : null}
         </Abschnitt>
-        </div>
       </div>
       <ZuordnungBlatt
         key={wahl ? (wahl.art === 'standard' ? 'standard' : `${wahl.art}-${wahl.id}`) : 'zu'}
