@@ -53,7 +53,7 @@ describe('versionen', () => {
   });
 
   it('schreibt das deutsche Änderungsprotokoll aus den Einträgen', () => {
-    const datei = readFileSync(join(WURZEL, 'CHANGELOG.md'), 'utf8');
+    const datei = readFileSync(join(WURZEL, 'CHANGELOG.md'), 'utf8').replaceAll('\r\n', '\n');
     expect(datei).toBe(changelogMarkdown(VERSIONEN));
     expect(datei).not.toMatch(/\b[A-Z]\d+[a-z]?\b/);
   });
