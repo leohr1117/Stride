@@ -1,4 +1,4 @@
-import { DatabaseSync } from 'node:sqlite';
+import { DatabaseSync, type SQLInputValue } from 'node:sqlite';
 import { expect, test, type Locator, type Page, type Route } from './uhr.ts';
 import { meilensteineAus } from './helfer.ts';
 import { TEST_PASSWORT } from './testdaten.ts';
@@ -81,6 +81,373 @@ function eigenerBeitrag(stand: ProjektZeile, zielId: number, visionId: number | 
     return stand.investitionBonus;
   }
   return 0;
+}
+
+function abschlussBonusGesetzt(projektId: number): boolean {
+  const db = new DatabaseSync(weltDatei(), { timeout: 5_000 });
+  try {
+    const zeilen = db
+      .prepare('SELECT abschluss_bonus_am AS bonusAm FROM projekte WHERE id = ?')
+      .all(projektId) as { bonusAm: string | null }[];
+    return zeilen.length > 0 && zeilen[0].bonusAm !== null;
+  } finally {
+    db.close();
+  }
+}
+
+function bonusZuruecknehmen(projektId: number): void {
+  const db = new DatabaseSync(weltDatei(), { timeout: 5_000 });
+  try {
+    const zeilen = db
+      .prepare(
+        `SELECT eintrag_id AS eintragId, erstellt_am AS zeit
+         FROM projekt_xp WHERE projekt_id = ? AND quelle = 'abschluss'`,
+      )
+      .all(projektId) as { eintragId: number | null; zeit: string }[];
+    const loescheEreignis = db.prepare(
+      `DELETE FROM xp_ereignisse WHERE quelle = 'abschluss' AND eintrag_id IS ? AND erstellt_am = ?`,
+    );
+    for (const zeile of zeilen) {
+      loescheEreignis.run(zeile.eintragId, zeile.zeit);
+    }
+    db.prepare(`DELETE FROM projekt_xp WHERE projekt_id = ? AND quelle = 'abschluss'`).run(projektId);
+    const loescheEintrag = db.prepare('DELETE FROM eintraege WHERE id = ?');
+    for (const zeile of zeilen) {
+      if (zeile.eintragId !== null) {
+        loescheEintrag.run(zeile.eintragId);
+      }
+    }
+    db.prepare('UPDATE projekte SET abschluss_bonus_am = NULL WHERE id = ?').run(projektId);
+  } finally {
+    db.close();
+  }
+}
+
+type SqlZeile = Record<string, SQLInputValue | undefined>;
+type BonusTabelle = 'eintraege' | 'xp_ereignisse' | 'projekt_xp';
+
+interface BonusStand {
+  bonusAm: string;
+  projektXp: SqlZeile[];
+  ereignisse: SqlZeile[];
+  eintraege: SqlZeile[];
+}
+
+function alsId(wert: SQLInputValue | undefined): number | null {
+  if (typeof wert === 'number' && Number.isInteger(wert)) {
+    return wert;
+  }
+  if (typeof wert === 'bigint' && wert <= BigInt(Number.MAX_SAFE_INTEGER)) {
+    return Number(wert);
+  }
+  return null;
+}
+
+function werteGleich(links: SQLInputValue | undefined, rechts: SQLInputValue | undefined): boolean {
+  if (links instanceof Uint8Array && rechts instanceof Uint8Array) {
+    if (links.byteLength !== rechts.byteLength) {
+      return false;
+    }
+    for (let index = 0; index < links.byteLength; index += 1) {
+      if (links[index] !== rechts[index]) {
+        return false;
+      }
+    }
+    return true;
+  }
+  if (typeof links === 'bigint' || typeof rechts === 'bigint') {
+    if ((typeof links !== 'bigint' && typeof links !== 'number') || (typeof rechts !== 'bigint' && typeof rechts !== 'number')) {
+      return false;
+    }
+    return BigInt(links) === BigInt(rechts);
+  }
+  return links === rechts;
+}
+
+function zeilenGleich(links: SqlZeile, rechts: SqlZeile): boolean {
+  const namen = new Set([...Object.keys(links), ...Object.keys(rechts)]);
+  for (const name of namen) {
+    if (!werteGleich(links[name], rechts[name])) {
+      return false;
+    }
+  }
+  return true;
+}
+
+function nachId(zeilen: SqlZeile[]): Map<number, SqlZeile> {
+  const map = new Map<number, SqlZeile>();
+  for (const zeile of zeilen) {
+    const id = alsId(zeile.id);
+    if (id === null) {
+      throw new Error('Abschluss-Bonus ohne Id');
+    }
+    map.set(id, zeile);
+  }
+  return map;
+}
+
+function mengeGleich(aktuell: SqlZeile[], gemerkt: SqlZeile[]): boolean {
+  if (aktuell.length !== gemerkt.length) {
+    return false;
+  }
+  const map = nachId(gemerkt);
+  if (map.size !== gemerkt.length) {
+    return false;
+  }
+  for (const zeile of aktuell) {
+    const id = alsId(zeile.id);
+    const alt = id === null ? undefined : map.get(id);
+    if (!alt || !zeilenGleich(zeile, alt)) {
+      return false;
+    }
+  }
+  return true;
+}
+
+function ereignisseZu(db: DatabaseSync, projektXp: SqlZeile[]): SqlZeile[] {
+  const lesen = db.prepare(
+    `SELECT * FROM xp_ereignisse WHERE quelle = 'abschluss' AND eintrag_id IS ? AND erstellt_am = ?`,
+  );
+  const gesehen = new Set<number>();
+  const liste: SqlZeile[] = [];
+  for (const zeile of projektXp) {
+    const treffer = lesen.all(zeile.eintrag_id ?? null, zeile.erstellt_am ?? null) as SqlZeile[];
+    for (const ereignis of treffer) {
+      const id = alsId(ereignis.id);
+      if (id === null || gesehen.has(id)) {
+        continue;
+      }
+      gesehen.add(id);
+      liste.push(ereignis);
+    }
+  }
+  return liste;
+}
+
+function bonusMerken(projektId: number): BonusStand | null {
+  const db = new DatabaseSync(weltDatei(), { timeout: 5_000 });
+  try {
+    const projekte = db
+      .prepare('SELECT abschluss_bonus_am AS bonusAm FROM projekte WHERE id = ?')
+      .all(projektId) as { bonusAm: string | null }[];
+    const bonusAm = projekte[0]?.bonusAm ?? null;
+    if (bonusAm === null) {
+      return null;
+    }
+    const projektXp = db
+      .prepare(`SELECT * FROM projekt_xp WHERE projekt_id = ? AND quelle = 'abschluss'`)
+      .all(projektId) as SqlZeile[];
+    const eintraege: SqlZeile[] = [];
+    const gesehen = new Set<number>();
+    const lesen = db.prepare('SELECT * FROM eintraege WHERE id = ?');
+    for (const zeile of projektXp) {
+      const eintragId = alsId(zeile.eintrag_id);
+      if (eintragId === null || gesehen.has(eintragId)) {
+        continue;
+      }
+      gesehen.add(eintragId);
+      const treffer = lesen.all(eintragId) as SqlZeile[];
+      if (treffer.length === 1) {
+        eintraege.push(treffer[0]);
+      }
+    }
+    return { bonusAm, projektXp, ereignisse: ereignisseZu(db, projektXp), eintraege };
+  } finally {
+    db.close();
+  }
+}
+
+function bonusGleich(db: DatabaseSync, projektId: number, stand: BonusStand): boolean {
+  const projekte = db
+    .prepare('SELECT abschluss_bonus_am AS bonusAm FROM projekte WHERE id = ?')
+    .all(projektId) as { bonusAm: string | null }[];
+  if (projekte.length !== 1 || projekte[0].bonusAm !== stand.bonusAm) {
+    return false;
+  }
+  const projektXp = db
+    .prepare(`SELECT * FROM projekt_xp WHERE projekt_id = ? AND quelle = 'abschluss'`)
+    .all(projektId) as SqlZeile[];
+  if (!mengeGleich(projektXp, stand.projektXp) || !mengeGleich(ereignisseZu(db, projektXp), stand.ereignisse)) {
+    return false;
+  }
+  const lesen = db.prepare('SELECT * FROM eintraege WHERE id = ?');
+  for (const eintrag of stand.eintraege) {
+    const id = alsId(eintrag.id);
+    if (id === null) {
+      return false;
+    }
+    const vorhanden = lesen.all(id) as SqlZeile[];
+    if (vorhanden.length !== 1 || !zeilenGleich(vorhanden[0], eintrag)) {
+      return false;
+    }
+  }
+  return true;
+}
+
+function zitieren(name: string): string {
+  return `"${name.replaceAll('"', '""')}"`;
+}
+
+function spaltenNamen(db: DatabaseSync, tabelle: BonusTabelle): string[] {
+  const zeilen = db.prepare(`PRAGMA table_info(${tabelle})`).all() as { name: string }[];
+  return zeilen.map((zeile) => zeile.name);
+}
+
+function sqlWert(zeile: SqlZeile, name: string): SQLInputValue {
+  const roh = zeile[name];
+  if (roh === undefined || roh === null) {
+    return null;
+  }
+  if (typeof roh === 'number' || typeof roh === 'string' || typeof roh === 'bigint' || roh instanceof Uint8Array) {
+    return roh;
+  }
+  throw new Error('Abschluss-Bonus enthält einen Wert, der sich nicht wieder einsetzen lässt.');
+}
+
+function zeileEinsetzen(db: DatabaseSync, tabelle: BonusTabelle, zeile: SqlZeile): void {
+  const namen = spaltenNamen(db, tabelle);
+  if (namen.length === 0) {
+    throw new Error('Abschluss-Bonus ohne Spalten');
+  }
+  const sql = `INSERT INTO ${tabelle} (${namen.map(zitieren).join(', ')}) VALUES (${namen.map(() => '?').join(', ')})`;
+  db.prepare(sql).run(...namen.map((name) => sqlWert(zeile, name)));
+}
+
+function zeileExakt(map: Map<number, SqlZeile>, zeile: SqlZeile): boolean {
+  const id = alsId(zeile.id);
+  const alt = id === null ? undefined : map.get(id);
+  return alt !== undefined && zeilenGleich(zeile, alt);
+}
+
+function bonusAbweichungLoeschen(db: DatabaseSync, projektId: number, stand: BonusStand): void {
+  const altXp = nachId(stand.projektXp);
+  const altEreignis = nachId(stand.ereignisse);
+  const altEintrag = nachId(stand.eintraege);
+  const aktuell = db
+    .prepare(`SELECT * FROM projekt_xp WHERE projekt_id = ? AND quelle = 'abschluss'`)
+    .all(projektId) as SqlZeile[];
+  const loescheEreignis = db.prepare('DELETE FROM xp_ereignisse WHERE id = ?');
+  const loescheXp = db.prepare('DELETE FROM projekt_xp WHERE id = ?');
+  const loescheEintrag = db.prepare('DELETE FROM eintraege WHERE id = ?');
+  const lesenEintrag = db.prepare('SELECT * FROM eintraege WHERE id = ?');
+  const eintraegeWeg = new Set<number>();
+  for (const zeile of aktuell) {
+    for (const ereignis of ereignisseZu(db, [zeile])) {
+      const id = alsId(ereignis.id);
+      if (id !== null && !zeileExakt(altEreignis, ereignis)) {
+        loescheEreignis.run(id);
+      }
+    }
+    const id = alsId(zeile.id);
+    const eintragId = alsId(zeile.eintrag_id);
+    if (id !== null && !zeileExakt(altXp, zeile)) {
+      loescheXp.run(id);
+      if (eintragId !== null) {
+        eintraegeWeg.add(eintragId);
+      }
+    }
+  }
+  for (const [id, alt] of altEintrag) {
+    const vorhanden = lesenEintrag.all(id) as SqlZeile[];
+    if (vorhanden.length === 1 && !zeilenGleich(vorhanden[0], alt)) {
+      eintraegeWeg.add(id);
+    }
+  }
+  for (const id of eintraegeWeg) {
+    const vorhanden = lesenEintrag.all(id) as SqlZeile[];
+    const alt = altEintrag.get(id);
+    if (vorhanden.length === 1 && alt && zeilenGleich(vorhanden[0], alt)) {
+      continue;
+    }
+    if (vorhanden.length === 1) {
+      loescheEintrag.run(id);
+    }
+  }
+}
+
+function bonusEinsetzen(db: DatabaseSync, stand: BonusStand): void {
+  const tabellen: [BonusTabelle, SqlZeile[]][] = [
+    ['eintraege', stand.eintraege],
+    ['xp_ereignisse', stand.ereignisse],
+    ['projekt_xp', stand.projektXp],
+  ];
+  for (const [tabelle, zeilen] of tabellen) {
+    const lesen = db.prepare(`SELECT * FROM ${tabelle} WHERE id = ?`);
+    const loeschen = db.prepare(`DELETE FROM ${tabelle} WHERE id = ?`);
+    for (const zeile of zeilen) {
+      const id = alsId(zeile.id);
+      if (id === null) {
+        throw new Error('Abschluss-Bonus ohne Id');
+      }
+      const vorhanden = lesen.all(id) as SqlZeile[];
+      if (vorhanden.length === 1 && zeilenGleich(vorhanden[0], zeile)) {
+        continue;
+      }
+      if (vorhanden.length === 1) {
+        loeschen.run(id);
+      }
+      zeileEinsetzen(db, tabelle, zeile);
+    }
+  }
+}
+
+function bonusWiederherstellen(projektId: number, stand: BonusStand | null): void {
+  if (stand === null) {
+    return;
+  }
+  const db = new DatabaseSync(weltDatei(), { timeout: 5_000 });
+  try {
+    if (bonusGleich(db, projektId, stand)) {
+      return;
+    }
+    db.exec('BEGIN IMMEDIATE');
+    try {
+      if (!bonusGleich(db, projektId, stand)) {
+        bonusAbweichungLoeschen(db, projektId, stand);
+        bonusEinsetzen(db, stand);
+        db.prepare('UPDATE projekte SET abschluss_bonus_am = ? WHERE id = ?').run(stand.bonusAm, projektId);
+      }
+      db.exec('COMMIT');
+    } catch (fehler) {
+      db.exec('ROLLBACK');
+      throw fehler;
+    }
+  } finally {
+    db.close();
+  }
+}
+
+async function bonusAntwortTauschen(
+  seite: Page,
+  projektId: number,
+  stand: BonusStand,
+): Promise<{ weg: () => Promise<void> }> {
+  const muster = `**/api/projekte/${projektId}`;
+  const behandeln = async (route: Route): Promise<void> => {
+    const pfad = new URL(route.request().url()).pathname;
+    if (route.request().method() !== 'PATCH' || pfad !== `/api/projekte/${projektId}`) {
+      await route.fallback();
+      return;
+    }
+    let geschafft: unknown;
+    try {
+      geschafft = (route.request().postDataJSON() as { geschafft?: unknown } | null)?.geschafft;
+    } catch {
+      await route.fallback();
+      return;
+    }
+    if (geschafft !== true) {
+      await route.fallback();
+      return;
+    }
+    const antwort = await route.fetch();
+    bonusWiederherstellen(projektId, stand);
+    await route.fulfill({ response: antwort });
+  };
+  await seite.route(muster, behandeln);
+  return {
+    weg: () => seite.unroute(muster, behandeln),
+  };
 }
 
 async function wiederherstellen(seite: Page, vorher: ProjektZeile): Promise<void> {
@@ -220,11 +587,20 @@ test('Investition am Projekt und als eigene Investition', async ({ page }, testI
   if (!ziel) {
     return;
   }
+  let bonusStand: BonusStand | null = null;
+  if (ziel.geschafftAm === null && abschlussBonusGesetzt(ziel.id)) {
+    bonusStand = bonusMerken(ziel.id);
+  }
 
   const halt = await anfragenHalten(page);
   const eintragIds: number[] = [];
+  let bonusRoute: { weg: () => Promise<void> } | null = null;
 
   try {
+    if (bonusStand) {
+      bonusZuruecknehmen(ziel.id);
+      bonusRoute = await bonusAntwortTauschen(page, ziel.id, bonusStand);
+    }
     await page.goto(`/projekte/${ziel.id}`);
     const zeile = page.locator('#projekt-investition');
     await expect(zeile).toBeVisible();
@@ -339,22 +715,29 @@ test('Investition am Projekt und als eigene Investition', async ({ page }, testI
       await abschliessen.click();
       const frage = page.getByRole('alertdialog', { name: `"${ziel.name}" abschließen?` });
       await expect(frage.getByText('Die Investition wird aktiv.')).toBeVisible();
+      const szene = page.locator('[data-projekt-abschluss]');
+      const szeneDialog = page.getByRole('dialog', { name: /ist abgeschlossen/ });
+      const szeneSichtbar = szeneDialog.waitFor({ state: 'visible', timeout: 10_000 });
       await frage.getByRole('button', { name: 'Abschließen', exact: true }).click();
+      await szeneSichtbar;
       await expect(frage).toBeHidden();
-      const feier = page.locator('.belohnung');
-      await feier.waitFor({ state: 'visible', timeout: 2000 }).catch(() => undefined);
-      for (let schritt = 0; schritt < 6 && (await feier.count()) > 0; schritt += 1) {
-        const schliessen = feier.getByRole('button', { name: 'Schließen', exact: true });
-        if (!(await schliessen.isVisible())) {
-          break;
-        }
-        await schliessen.click({ force: true });
-      }
+      const weiterSzene = szene.getByRole('button', { name: 'Weiter', exact: true });
+      await expect(weiterSzene).toBeVisible();
+      await weiterSzene.click();
+      await expect(szene).toHaveCount(0);
       const aufstieg = page.getByRole('dialog').filter({ hasText: 'Level aufgestiegen' });
       await aufstieg.waitFor({ state: 'visible', timeout: 3000 }).catch(() => undefined);
       if ((await aufstieg.count()) > 0) {
         await aufstieg.getByRole('button', { name: 'Weiter', exact: true }).click({ force: true });
         await expect(aufstieg).toBeHidden();
+      }
+      const feier = page.locator('.belohnung');
+      for (let schritt = 0; schritt < 6 && (await feier.count()) > 0; schritt += 1) {
+        const schliessen = feier.getByRole('button', { name: 'Schließen', exact: true });
+        if ((await schliessen.count()) === 0) {
+          break;
+        }
+        await schliessen.click({ force: true });
       }
     } else {
       await page.keyboard.press('Escape');
@@ -527,6 +910,14 @@ test('Investition am Projekt und als eigene Investition', async ({ page }, testI
   } finally {
     await einzelnAusfuehren([
       () => halt.weg(),
+      async () => {
+        if (bonusRoute) {
+          await bonusRoute.weg();
+        }
+      },
+      async () => {
+        bonusWiederherstellen(ziel.id, bonusStand);
+      },
       () => wiederherstellen(page, ziel),
       () =>
         page.evaluate(async (ids) => {

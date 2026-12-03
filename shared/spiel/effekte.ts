@@ -43,11 +43,24 @@ export function effektDarfFedern(stufe: EffektStufe): boolean {
   return stufe === 'voll';
 }
 
-export function groesstesFeierZiel(groessen: readonly EffektGroesse[], hatAufstieg: boolean): 'meldung' | 'aufstieg' | null {
-  const liste: { groesse: EffektGroesse; ziel: 'meldung' | 'aufstieg' }[] = groessen.map((groesse) => ({
+export type FeierZiel = 'meldung' | 'aufstieg' | 'abschluss';
+
+export function projektAbschlussGroesse(): EffektGroesse {
+  return 'gross';
+}
+
+export function groesstesFeierZiel(
+  groessen: readonly EffektGroesse[],
+  hatAufstieg: boolean,
+  hatAbschluss = false,
+): FeierZiel | null {
+  const liste: { groesse: EffektGroesse; ziel: FeierZiel }[] = groessen.map((groesse) => ({
     groesse,
     ziel: 'meldung',
   }));
+  if (hatAbschluss) {
+    liste.push({ groesse: projektAbschlussGroesse(), ziel: 'abschluss' });
+  }
   if (hatAufstieg) {
     liste.push({ groesse: 'gross', ziel: 'aufstieg' });
   }

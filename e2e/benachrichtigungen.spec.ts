@@ -2,7 +2,7 @@ import fs from 'node:fs';
 import { DatabaseSync } from 'node:sqlite';
 import { expect, test, type Page } from './uhr.ts';
 import { verweigereEchteDatenbank } from '../server/testpfad.ts';
-import { anmelden, ohneSeitlichenUeberlauf, warteAufAnmeldung } from './helfer.ts';
+import { anmelden, ohneSeitlichenUeberlauf, setzeEintragWieVorher, warteAufAnmeldung, warteVorbelegung } from './helfer.ts';
 import { TEST_TEIL_WELT, TEST_URL, TEST_PASSWORT } from './testdaten.ts';
 
 test.use({ echteZeit: true });
@@ -507,8 +507,10 @@ async function eintraegeLegen(seite: Page, anzahl: number): Promise<void> {
 }
 
 async function tragEin(seite: Page): Promise<void> {
+  const vorbelegung = warteVorbelegung(seite);
   await seite.getByRole('button', { name: 'Eintrag loggen' }).click();
   const dialog = seite.getByRole('dialog', { name: 'Was hast du getan?' });
+  await setzeEintragWieVorher(dialog, await vorbelegung, true);
   const knopf = dialog.getByRole('button', { name: /Eintragen/ });
   await expect(knopf).toBeEnabled();
   await knopf.click();

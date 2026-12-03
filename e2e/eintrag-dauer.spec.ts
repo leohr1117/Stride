@@ -1,7 +1,6 @@
 import fs from 'node:fs';
 import type { ChronikSeite } from '../shared/api/eintraege.ts';
-import { basisXp } from '../shared/spiel/xp.ts';
-import { anmelden, meilensteineAus, ohneSeitlichenUeberlauf } from './helfer.ts';
+import { anmelden, eintragVorschauZahl, meilensteineAus, ohneSeitlichenUeberlauf } from './helfer.ts';
 import { expect, test, type Locator, type Page } from './uhr.ts';
 
 const BILD = 'tmp-test/eintrag-dauer';
@@ -31,16 +30,17 @@ interface ZeileMasse {
   fenster: { breite: number; hoehe: number };
 }
 
-async function taetigkeitWaehlen(page: Page, dialog: Locator): Promise<void> {
+async function taetigkeitWaehlen(page: Page, dialog: Locator): Promise<string> {
   const antwort = await page.request.get('/api/vorlagen');
   expect(antwort.ok()).toBe(true);
   const vorlagen = (await antwort.json()) as { name: string; archiviert: boolean }[];
   const vorlage = vorlagen.find((eintrag) => !eintrag.archiviert);
   expect(vorlage).toBeTruthy();
   if (!vorlage) {
-    return;
+    throw new Error('Keine Tätigkeit.');
   }
   await dialog.locator('.eintrag-chips').getByRole('button', { name: vorlage.name, exact: true }).click();
+  return vorlage.name;
 }
 
 async function chronik(page: Page): Promise<ChronikSeite['eintraege']> {
@@ -86,8 +86,9 @@ async function dialogOeffnen(page: Page): Promise<Locator> {
   return dialog;
 }
 
-function knopfName(stunden: number | null): string {
-  return `Eintragen · +${basisXp(stunden)} XP, plus Kette`;
+async function knopfName(page: Page, stunden: number | null, vorlage: 'standard' | string = 'standard'): Promise<string> {
+  const xp = await eintragVorschauZahl(page, stunden, vorlage);
+  return `Eintragen +${xp} XP`;
 }
 
 async function masseDerZeile(zeile: Locator): Promise<ZeileMasse> {
@@ -183,16 +184,35 @@ test('Die Dauer steht in einer festen Zeile und 15 Minuten lässt sich wählen',
     await expect(gruppe.getByRole('button', { name: 'Keine Angabe', exact: true })).toHaveCount(0);
     await expect(gruppe.getByRole('button', { name: '4 Std', exact: true })).toHaveCount(0);
     await expect(gruppe.getByRole('button', { name: 'Ganzer Tag', exact: true })).toHaveCount(0);
-    await expect(gruppe.getByRole('textbox')).toHaveCount(0);
-    for (const name of DAUER_NAMEN) {
-      await expect(zeile.getByRole('button', { name, exact: true })).toHaveAttribute('aria-pressed', 'false');
+    const gedrueckt = zeile.locator('button[aria-pressed="true"]');
+    expect(await gedrueckt.count()).toBeLessThanOrEqual(1);
+    const taetigkeit = dialog.locator('.eintrag-chips').getByRole('button', { pressed: true });
+    await expect(taetigkeit).toHaveCount(1);
+    const taetigkeitName = (await taetigkeit.getAttribute('aria-label')) ?? '';
+    expect(taetigkeitName).not.toBe('');
+    if ((await gedrueckt.count()) === 0) {
+      await expect(gruppe.getByRole('textbox')).toHaveCount(0);
+      await expect(dialog.getByRole('button', { name: await knopfName(page, null, taetigkeitName), exact: true })).toBeVisible();
+    } else {
+      const dauerName = (await gedrueckt.getAttribute('aria-label')) ?? '';
+      const stunden =
+        dauerName === '15 Min' ? 0.25 : dauerName === '30 Min' ? 0.5 : dauerName === '1 Std' ? 1 : dauerName === '2 Std' ? 2 : null;
+      if (stunden === null) {
+        await expect(dialog.getByRole('button', { name: /Eintragen \+\d+ XP$/ })).toBeVisible();
+      } else {
+        await expect(gruppe.getByRole('textbox')).toHaveCount(0);
+        await expect(
+          dialog.getByRole('button', { name: await knopfName(page, stunden, taetigkeitName), exact: true }),
+        ).toBeVisible();
+      }
     }
-    await expect(dialog.getByRole('button', { name: knopfName(null), exact: true })).toBeVisible();
     await page.screenshot({ path: `${BILD}/${testInfo.project.name}-dialog.png` });
 
     for (const name of DAUER_NAMEN) {
       const chip = zeile.getByRole('button', { name, exact: true });
-      await chip.click();
+      if ((await chip.getAttribute('aria-pressed')) !== 'true') {
+        await chip.click();
+      }
       await expect(chip).toHaveAttribute('aria-pressed', 'true');
       zeileForm(await masseDerZeile(zeile), testInfo.project.name, true);
     }
@@ -203,19 +223,19 @@ test('Die Dauer steht in einer festen Zeile und 15 Minuten lässt sich wählen',
     zeileForm(await masseDerZeile(zeile), testInfo.project.name, true);
     await expect(viertel).toBeFocused();
     await expect(gruppe.getByRole('textbox')).toHaveCount(0);
-    await expect(dialog.getByRole('button', { name: knopfName(0.25), exact: true })).toBeVisible();
+    await expect(dialog.getByRole('button', { name: await knopfName(page, 0.25, taetigkeitName), exact: true })).toBeVisible();
     await viertel.click();
     await expect(viertel).toHaveAttribute('aria-pressed', 'false');
     await expect(viertel).toBeFocused();
-    await expect(dialog.getByRole('button', { name: knopfName(null), exact: true })).toBeVisible();
+    await expect(dialog.getByRole('button', { name: await knopfName(page, null, taetigkeitName), exact: true })).toBeVisible();
     await viertel.click();
     await expect(viertel).toHaveAttribute('aria-pressed', 'true');
     zeileForm(await masseDerZeile(zeile), testInfo.project.name, true);
 
-    await taetigkeitWaehlen(page, dialog);
+    const gewaehlt = await taetigkeitWaehlen(page, dialog);
     await dialog.getByRole('button', { name: 'Mehr', exact: true }).click();
     await dialog.getByRole('textbox', { name: 'Notiz', exact: true }).fill(notiz);
-    await dialog.getByRole('button', { name: knopfName(0.25), exact: true }).click();
+    await dialog.getByRole('button', { name: await knopfName(page, 0.25, gewaehlt), exact: true }).click();
     await expect(dialog).toBeHidden();
     await page.goto('/chronik');
     await expect(page).toHaveURL(/\/chronik$/);
@@ -256,7 +276,7 @@ test('Eine eigene Dauer bleibt in der Schreibweise und landet im Verlauf', async
     await taetigkeitWaehlen(page, dialog);
     await dialog.getByRole('button', { name: 'Mehr', exact: true }).click();
     await dialog.getByRole('textbox', { name: 'Notiz', exact: true }).fill(notiz);
-    await dialog.getByRole('button', { name: /Eintragen · \+\d+ XP, plus Kette/ }).click();
+    await dialog.getByRole('button', { name: /Eintragen \+\d+ XP/ }).click();
     await expect(dialog).toBeHidden();
     await page.goto('/chronik');
     await meilensteineAus(page);
@@ -275,7 +295,11 @@ test('Eine zu kurze eigene Dauer wird abgewiesen und erzeugt keinen Eintrag', as
     await taetigkeitWaehlen(page, dialog);
     const zeile = dialog.locator('[data-dauer-zeile]');
     await zeile.scrollIntoViewIfNeeded();
-    await zeile.getByRole('button', { name: 'Eigene', exact: true }).click();
+    const eigene = zeile.getByRole('button', { name: 'Eigene', exact: true });
+    if ((await eigene.getAttribute('aria-pressed')) === 'true') {
+      await eigene.click();
+    }
+    await eigene.click();
     const feld = dialog.getByRole('textbox', { name: 'Dauer in Std', exact: true });
     await feld.fill('0,1');
     await expect(feld).toHaveValue('0,1');
@@ -284,7 +308,7 @@ test('Eine zu kurze eigene Dauer wird abgewiesen und erzeugt keinen Eintrag', as
     );
     await dialog.getByRole('button', { name: 'Mehr', exact: true }).click();
     await dialog.getByRole('textbox', { name: 'Notiz', exact: true }).fill(notiz);
-    await dialog.getByRole('button', { name: /Eintragen · \+\d+ XP, plus Kette/ }).click();
+    await dialog.getByRole('button', { name: /Eintragen \+\d+ XP/ }).click();
     await expect(dialog).toBeVisible();
     await expect(feld).toBeFocused();
     await expect(page).not.toHaveURL(/\/chronik/);

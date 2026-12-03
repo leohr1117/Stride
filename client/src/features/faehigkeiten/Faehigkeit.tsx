@@ -4,13 +4,14 @@ import { motion } from 'framer-motion';
 import { Plus } from 'lucide-react';
 import { useState, type CSSProperties, type FormEvent } from 'react';
 import { useParams } from 'react-router';
-import type { Faehigkeit, SkillKnoten } from '../../../../shared/api/index.ts';
+import { knotenSymbol, type Faehigkeit, type SkillKnoten } from '../../../../shared/api/index.ts';
 import { DREYFUS_STUFEN, GRENZEN } from '../../../../shared/spiel/begriffe.ts';
 import { effektDarfFedern } from '../../../../shared/spiel/effekte.ts';
 import { api, SCHLUESSEL } from '../../api/index.ts';
 import { useFeiern } from '../../components/Belohnung.tsx';
 import { Dialog } from '../../components/Dialog.tsx';
 import { FaehigkeitFormular } from '../../components/FaehigkeitFormular.tsx';
+import { IconAuswahl } from '../../components/IconAuswahl.tsx';
 import { SchnellMenueKnopf, useSchnellAktion } from '../../components/SchnellAktion.tsx';
 import { Icon } from '../../components/Icons.tsx';
 import { useEffektStufe } from '../darstellung/effektLauf.ts';
@@ -209,6 +210,7 @@ export function FaehigkeitSeite() {
           <KnotenFormular
             key={knotenBearbeitung.knoten?.id ?? `neu-${knotenBearbeitung.elternId}`}
             faehigkeitId={faehigkeit.id}
+            farbe={faehigkeit.farbe}
             bearbeitung={knotenBearbeitung}
             onFertig={() => setKnotenBearbeitung(null)}
           />
@@ -345,23 +347,28 @@ function SkillAktionen({
 
 function KnotenFormular({
   faehigkeitId,
+  farbe,
   bearbeitung,
   onFertig,
 }: {
   faehigkeitId: number;
+  farbe: string;
   bearbeitung: NonNullable<KnotenBearbeitung>;
   onFertig: () => void;
 }) {
   const queryClient = useQueryClient();
   const [titel, setTitel] = useState(bearbeitung.knoten?.titel ?? '');
   const [beschreibung, setBeschreibung] = useState(bearbeitung.knoten?.beschreibung ?? '');
+  const [icon, setIcon] = useState<string | null>(knotenSymbol(bearbeitung.knoten?.icon));
   const [titelFehler, setTitelFehler] = useState<string | null>(null);
 
   const speichern = useMutation({
-    mutationFn: () =>
-      bearbeitung.knoten
-        ? api.aendereKnoten(bearbeitung.knoten.id, { titel, beschreibung })
-        : api.erstelleKnoten(faehigkeitId, { titel, beschreibung, elternId: bearbeitung.elternId }),
+    mutationFn: () => {
+      const symbol = knotenSymbol(icon);
+      return bearbeitung.knoten
+        ? api.aendereKnoten(bearbeitung.knoten.id, { titel, beschreibung, icon: symbol })
+        : api.erstelleKnoten(faehigkeitId, { titel, beschreibung, elternId: bearbeitung.elternId, icon: symbol });
+    },
     onSuccess: () => {
       void queryClient.invalidateQueries();
       onFertig();
@@ -403,6 +410,12 @@ function KnotenFormular({
           onChange={(ereignis) => setBeschreibung(ereignis.target.value)}
         />
       </Feld>
+      <IconAuswahl
+        wert={icon ?? ''}
+        farbe={farbe}
+        onAendern={setIcon}
+        onEntfernen={icon ? () => setIcon(null) : undefined}
+      />
       <Fehlermeldung fehler={speichern.error} />
       <Knopf type="submit" variante="primaer" className="w-full" aria-busy={speichern.isPending || undefined}>
         {tx("Speichern")}

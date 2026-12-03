@@ -1,5 +1,20 @@
 # Änderungsprotokoll
 
+## 4.3.0
+
+### Hinzugefügt
+
+- Wupo hat ein neues Aussehen. Heute, Eintrag, Ziele, Profil, Verlauf und Mehr sind neu gestaltet.
+- Der Verlauf zeigt einen Wochenvergleich.
+- Serien, Meilensteine und sinkende Level haben ruhige Effekte. Die Stärke der Effekte lässt sich einstellen, und die Einstellung für reduzierte Bewegung wird beachtet.
+- Beim nächsten Eintrag sind Tätigkeit und Dauer schon wie beim letzten Mal ausgefüllt.
+- Ein Fähigkeitsknoten kann ein eigenes Symbol haben.
+- Visionen und Organisationen lassen sich einklappen.
+
+### Verbessert
+
+- Der Ring einer Vision füllt sich nach abgeschlossenen Projekten und erreichten Meilensteinen.
+
 ## 4.2.7
 
 ### Geändert

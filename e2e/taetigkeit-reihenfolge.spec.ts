@@ -87,7 +87,7 @@ test('Tätigkeiten lassen sich anordnen, die oberste steht zuerst', async ({ pag
     expect(ersteAllgemein).toBeDefined();
     const chips = eintrag.locator('.chip-reihe').getByRole('button');
     await expect(chips.first()).toContainText(ersteAllgemein?.name ?? '');
-    await expect(chips.first()).toHaveAttribute('aria-pressed', 'true');
+    await expect(eintrag.locator('.chip-reihe').getByRole('button', { pressed: true })).toHaveCount(1);
     await ohneSeitlichenUeberlauf(page);
     await bild('eintrag');
     await eintrag.getByRole('button', { name: 'Schließen' }).click();

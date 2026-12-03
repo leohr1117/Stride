@@ -11,7 +11,7 @@ interface FaehigkeitZeile {
   name: string;
   farbe: string;
   icon: string;
-  knoten: { id: number; titel: string; xp: number; freigeschaltetAm: string | null }[];
+  knoten: { id: number; titel: string; xp: number; freigeschaltetAm: string | null; icon: string | null }[];
 }
 
 interface RingForm {
@@ -137,6 +137,92 @@ async function ringForm(seite: Page): Promise<RingForm> {
   });
 }
 
+async function raeumeSymbol(seite: Page, titel: string): Promise<void> {
+  await seite.evaluate(async (name) => {
+    const antwort = await fetch('/api/faehigkeiten');
+    if (!antwort.ok) {
+      return;
+    }
+    const liste = (await antwort.json()) as { knoten: { id: number; titel: string }[] }[];
+    for (const eintrag of liste) {
+      for (const knoten of eintrag.knoten) {
+        if (knoten.titel === name) {
+          await fetch(`/api/knoten/${knoten.id}`, { method: 'DELETE' });
+        }
+      }
+    }
+  }, titel);
+}
+
+async function symbolAmKnoten(seite: Page): Promise<void> {
+  const titel = 'Symbolprobe';
+  await raeumeSymbol(seite, titel);
+  const stamm = await faehigkeit(seite, 'Programmieren');
+  const probe = await seite.evaluate(
+    async ({ faehigkeitId, name }) => {
+      const antwort = await fetch(`/api/faehigkeiten/${faehigkeitId}/knoten`, {
+        method: 'POST',
+        headers: { 'content-type': 'application/json' },
+        body: JSON.stringify({ titel: name, beschreibung: '', elternId: null }),
+      });
+      if (!antwort.ok) {
+        throw new Error('Knoten fehlgeschlagen');
+      }
+      const daten = (await antwort.json()) as { knoten: { id: number; titel: string; icon: string | null }[] };
+      return daten.knoten.find((knoten) => knoten.titel === name) ?? null;
+    },
+    { faehigkeitId: stamm.id, name: titel },
+  );
+  expect(probe?.icon ?? null).toBeNull();
+  expect(probe?.id ?? 0).toBeGreaterThan(0);
+  if (!probe) {
+    return;
+  }
+  try {
+    await seite.goto(`/faehigkeiten/${stamm.id}`);
+    const knoten = seite.locator('[data-zustand]', { hasText: titel });
+    await expect(knoten.locator('.baum-knoten .zahl')).toBeVisible();
+    await expect(knoten.locator('.baum-knoten svg')).toHaveCount(0);
+    await knoten.click();
+    const detail = seite.getByRole('dialog', { name: titel, exact: true });
+    await detail.getByRole('button', { name: `Aktionen für ${titel}`, exact: true }).click();
+    await seite.getByRole('menuitem', { name: 'Bearbeiten', exact: true }).click();
+    const formular = seite.getByRole('dialog', { name: 'Knoten', exact: true });
+    const zeile = formular.getByRole('combobox', { name: /^Symbol/ });
+    await expect(zeile.locator('.lucide-chevron-right')).toBeVisible();
+    await expect(zeile.locator('.lucide-dumbbell')).toHaveCount(0);
+    await zeile.click();
+    const raster = seite.getByRole('dialog', { name: 'Symbol', exact: true });
+    await expect(raster.locator('[data-symbol-raster]')).toBeVisible();
+    await expect(raster.getByRole('gridcell', { name: 'sparkles', exact: true })).toHaveCount(0);
+    await raster.getByRole('gridcell', { name: 'Hantel', exact: true }).click();
+    await expect(raster).toBeHidden();
+    await expect(zeile.locator('.lucide-dumbbell')).toBeVisible();
+    await formular.getByRole('button', { name: 'Speichern', exact: true }).click();
+    await expect(formular).toBeHidden();
+    await expect(knoten.locator('.baum-knoten .lucide-dumbbell')).toBeVisible();
+    await expect(knoten.locator('.baum-knoten .zahl')).toHaveCount(0);
+    const mitSymbol = await faehigkeit(seite, 'Programmieren');
+    expect(mitSymbol.knoten.find((eintrag) => eintrag.id === probe.id)?.icon).toBe('dumbbell');
+
+    await knoten.click();
+    const erneut = seite.getByRole('dialog', { name: titel, exact: true });
+    await erneut.getByRole('button', { name: `Aktionen für ${titel}`, exact: true }).click();
+    await seite.getByRole('menuitem', { name: 'Bearbeiten', exact: true }).click();
+    const nochmal = seite.getByRole('dialog', { name: 'Knoten', exact: true });
+    await nochmal.getByRole('button', { name: 'Entfernen', exact: true }).click();
+    await expect(zeile.locator('.lucide-dumbbell')).toHaveCount(0);
+    await nochmal.getByRole('button', { name: 'Speichern', exact: true }).click();
+    await expect(nochmal).toBeHidden();
+    await expect(knoten.locator('.baum-knoten .zahl')).toBeVisible();
+    await expect(knoten.locator('.baum-knoten svg')).toHaveCount(0);
+    const ohneSymbol = await faehigkeit(seite, 'Programmieren');
+    expect(ohneSymbol.knoten.find((eintrag) => eintrag.id === probe.id)?.icon ?? null).toBeNull();
+  } finally {
+    await raeumeSymbol(seite, titel);
+  }
+}
+
 test('Der Fähigkeitsring beginnt oben und der Baum leuchtet', async ({ page }, testInfo) => {
   test.setTimeout(180_000);
   await anmelden(page);
@@ -145,12 +231,14 @@ test('Der Fähigkeitsring beginnt oben und der Baum leuchtet', async ({ page }, 
   const projekt = testInfo.project.name;
 
   try {
+    await raeumeSymbol(page, 'Symbolprobe');
     for (const [schema, koerper] of [
       ['hell', HELL],
       ['dunkel', DUNKEL],
     ] as const) {
       await speichere(page, koerper);
       const kraft = await faehigkeit(page, 'Kraft');
+      expect(kraft.knoten.every((knoten) => knoten.icon === null)).toBe(true);
       await page.goto(`/faehigkeiten/${kraft.id}`);
       await expect(page.locator('html')).toHaveAttribute('data-stil', 'standard');
       await expect(page.locator('html')).toHaveAttribute('data-schema', schema === 'hell' ? 'light' : 'dark');
@@ -197,6 +285,7 @@ test('Der Fähigkeitsring beginnt oben und der Baum leuchtet', async ({ page }, 
       await offen.getByRole('button', { name: 'Schließen', exact: true }).click();
 
       const code = await faehigkeit(page, 'Programmieren');
+      expect(code.knoten.every((knoten) => knoten.icon === null)).toBe(true);
       expect(code.knoten.some((knoten) => knoten.titel === 'Release bauen' && knoten.freigeschaltetAm === null)).toBe(true);
       await page.goto(`/faehigkeiten/${code.id}`);
       await expect(page.locator('.baum-wurzel')).toBeVisible();
@@ -319,6 +408,8 @@ test('Der Fähigkeitsring beginnt oben und der Baum leuchtet', async ({ page }, 
     } finally {
       await raeumeSchloss();
     }
+
+    await symbolAmKnoten(page);
   } finally {
     await speichere(
       page,

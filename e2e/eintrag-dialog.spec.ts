@@ -1,9 +1,11 @@
 import fs from 'node:fs';
 import type { Attribut } from '../shared/api/attribute.ts';
+import type { ChronikSeite } from '../shared/api/eintraege.ts';
 import type { Einstellungen } from '../shared/api/einstellungen.ts';
+import type { Faehigkeit } from '../shared/api/faehigkeiten.ts';
 import { istTypAktiv } from '../shared/spiel/funktionen.ts';
-import { expect, test, type Locator, type Page } from './uhr.ts';
-import { anmelden, ohneSeitlichenUeberlauf } from './helfer.ts';
+import { expect, test, TESTDATUM, type Locator, type Page } from './uhr.ts';
+import { anmelden, eintragVorschauZahl, ohneSeitlichenUeberlauf } from './helfer.ts';
 
 async function ganzInDerReihe(reihe: Locator, chip: Locator): Promise<void> {
   await chip.evaluate((element) => {
@@ -105,7 +107,8 @@ test('Eintrag-Dialog ist ein Blatt ohne Tipp, mit lesbaren Chips und Info', asyn
 
   const eintragen = dialog.locator('.formular-fuss').getByRole('button', { name: /Eintragen/ });
   await expect(eintragen).toBeEnabled();
-  await expect(eintragen).toHaveAccessibleName(/Eintragen · \+\d+ XP, plus Kette/);
+  await expect(eintragen).toHaveAccessibleName(/Eintragen \+\d+ XP$/);
+  await expect(eintragen).not.toContainText('plus Kette');
   await expect(eintragen).not.toContainText('ca. +');
   await expect(dialog.locator('[data-plus-kette]')).toHaveCount(0);
   await dialog.locator('.formular-felder').evaluate((element) => {
@@ -121,6 +124,35 @@ test('Eintrag-Dialog ist ein Blatt ohne Tipp, mit lesbaren Chips und Info', asyn
   }
   await bild('fuss');
 });
+
+async function loescheEintraegeDerVorlage(page: Page, vorlageId: number): Promise<void> {
+  if (vorlageId <= 0) {
+    return;
+  }
+  let cursor: string | null = null;
+  const gesehen = new Set<string>();
+  for (;;) {
+    const parameter = new URLSearchParams({ limit: '100' });
+    if (cursor !== null) {
+      parameter.set('cursor', cursor);
+    }
+    const antwort = await page.request.get(`/api/eintraege?${parameter.toString()}`);
+    if (!antwort.ok()) {
+      return;
+    }
+    const daten = (await antwort.json()) as ChronikSeite;
+    for (const zeile of daten.eintraege) {
+      if (zeile.typ === 'eintrag' && zeile.eintrag.vorlageId === vorlageId) {
+        await page.request.delete(`/api/eintraege/${zeile.eintrag.id}`);
+      }
+    }
+    if (daten.naechsterCursor === null || gesehen.has(daten.naechsterCursor)) {
+      return;
+    }
+    gesehen.add(daten.naechsterCursor);
+    cursor = daten.naechsterCursor;
+  }
+}
 
 async function loescheNamen(page: Page, namen: readonly string[]): Promise<void> {
   const antwort = await page.request.get('/api/vorlagen');
@@ -164,7 +196,7 @@ async function legeFest(page: Page, name: string, attributId: number, gewicht: n
   expect(antwort.ok()).toBe(true);
 }
 
-test('Der Eintragen-Knopf zeigt die Basis-XP der Dauer, nicht die Prozente', async ({ page }, testInfo) => {
+test('Der Eintragen-Knopf zeigt die wirksame XP, feste Prozente ändern die Zahl', async ({ page }, testInfo) => {
   const halb = `Vorschau Hälfte ${testInfo.project.name}`;
   const ganz = `Vorschau Ganz ${testInfo.project.name}`;
   const namen = [halb, ganz];
@@ -175,28 +207,165 @@ test('Der Eintragen-Knopf zeigt die Basis-XP der Dauer, nicht die Prozente', asy
     const attributId = await aktivesAttribut(page);
     await legeFest(page, halb, attributId, 50);
     await legeFest(page, ganz, attributId, 100);
+    const halbXp = await eintragVorschauZahl(page, 0.5, {
+      gewichte: [{ attributId, gewicht: 50 }],
+      festeAnteile: true,
+    });
+    const ganzXp = await eintragVorschauZahl(page, 0.5, {
+      gewichte: [{ attributId, gewicht: 100 }],
+      festeAnteile: true,
+    });
+    expect(halbXp).toBeLessThan(ganzXp);
     await page.reload();
     await expect(page.getByRole('button', { name: 'Eintrag loggen' })).toBeVisible();
     await page.getByRole('button', { name: 'Eintrag loggen' }).click();
     const dialog = page.getByRole('dialog', { name: 'Was hast du getan?' });
     await expect(dialog).toBeVisible();
     const halbStunde = dialog.getByRole('button', { name: '30 Min', exact: true });
-    await halbStunde.click();
+    if ((await halbStunde.getAttribute('aria-pressed')) !== 'true') {
+      await halbStunde.click();
+    }
     await expect(halbStunde).toHaveAttribute('aria-pressed', 'true');
     const chips = dialog.locator('.eintrag-chips');
     const haelfte = chips.getByRole('button', { name: halb, exact: true });
     await haelfte.scrollIntoViewIfNeeded();
     await haelfte.click();
     await expect(haelfte).toHaveAttribute('aria-pressed', 'true');
-    await expect(dialog.getByRole('button', { name: 'Eintragen · +16 XP, plus Kette', exact: true })).toBeVisible();
+    await expect(dialog.getByRole('button', { name: `Eintragen +${halbXp} XP`, exact: true })).toBeVisible();
     await page.screenshot({ path: `tmp-test/eintrag-xp/${testInfo.project.name}-haelfte.png` });
     const volle = chips.getByRole('button', { name: ganz, exact: true });
     await volle.scrollIntoViewIfNeeded();
     await volle.click();
     await expect(volle).toHaveAttribute('aria-pressed', 'true');
-    await expect(dialog.getByRole('button', { name: 'Eintragen · +16 XP, plus Kette', exact: true })).toBeVisible();
+    await expect(dialog.getByRole('button', { name: `Eintragen +${ganzXp} XP`, exact: true })).toBeVisible();
     await page.screenshot({ path: `tmp-test/eintrag-xp/${testInfo.project.name}-ganz.png` });
   } finally {
     await loescheNamen(page, namen);
   }
+});
+
+test.describe(() => {
+  let aufraeumName = '';
+  let aufraeumVorlage = 0;
+
+  test.afterEach(async ({ page }) => {
+    const name = aufraeumName;
+    const vorlageId = aufraeumVorlage;
+    aufraeumName = '';
+    aufraeumVorlage = 0;
+    if (name === '') {
+      return;
+    }
+    await loescheEintraegeDerVorlage(page, vorlageId);
+    await loescheNamen(page, [name]);
+  });
+
+  test('Der nächste Eintrag übernimmt Tätigkeit und Dauer', async ({ page }, testInfo) => {
+    const name = `Letztes Mal ${testInfo.project.name}`;
+    const notiz = `Merkzettel ${testInfo.project.name}`;
+    aufraeumName = name;
+    aufraeumVorlage = 0;
+    await anmelden(page);
+    const vorhanden = await page.request.get('/api/vorlagen');
+    if (vorhanden.ok()) {
+      const liste = (await vorhanden.json()) as { id: number; name: string }[];
+      const alt = liste.find((eintrag) => eintrag.name === name);
+      if (alt) {
+        await loescheEintraegeDerVorlage(page, alt.id);
+      }
+    }
+    await loescheNamen(page, [name]);
+    let vorlageId = 0;
+    const attributId = await aktivesAttribut(page);
+    await legeFest(page, name, attributId, 100);
+    const vorlagenAntwort = await page.request.get('/api/vorlagen');
+    expect(vorlagenAntwort.ok()).toBe(true);
+    const vorlagen = (await vorlagenAntwort.json()) as { id: number; name: string }[];
+    vorlageId = vorlagen.find((eintrag) => eintrag.name === name)?.id ?? 0;
+    aufraeumVorlage = vorlageId;
+    expect(vorlageId).toBeGreaterThan(0);
+    const faehigAntwort = await page.request.get('/api/faehigkeiten');
+    expect(faehigAntwort.ok()).toBe(true);
+    const faehigkeit = ((await faehigAntwort.json()) as Faehigkeit[]).find((eintrag) => !eintrag.archiviert);
+
+    await page.getByRole('button', { name: 'Eintrag loggen' }).click();
+    const dialog = page.getByRole('dialog', { name: 'Was hast du getan?' });
+    await expect(dialog).toBeVisible();
+    const chip = dialog.locator('.eintrag-chips').getByRole('button', { name, exact: true });
+    await chip.scrollIntoViewIfNeeded();
+    await chip.click();
+    const halb = dialog.getByRole('button', { name: '30 Min', exact: true });
+    if ((await halb.getAttribute('aria-pressed')) !== 'true') {
+      await halb.click();
+    }
+    await expect(halb).toHaveAttribute('aria-pressed', 'true');
+    await dialog.getByRole('button', { name: 'Mehr', exact: true }).click();
+    await dialog.getByRole('textbox', { name: 'Notiz', exact: true }).fill(notiz);
+    const schalter = dialog.getByRole('switch', { name: 'Meilenstein' });
+    await schalter.click();
+    await expect(schalter).toHaveAttribute('aria-checked', 'true');
+    if (faehigkeit) {
+      await dialog
+        .locator('[data-gruppe="faehigkeit"]')
+        .getByRole('button', { name: faehigkeit.name, exact: true })
+        .click();
+    }
+    await dialog.getByRole('button', { name: /Eintragen \+\d+ XP \+ Meilenstein$/ }).click();
+    await expect(dialog).toBeHidden();
+    const weiter = page.getByRole('button', { name: 'Weiter', exact: true });
+    if (await weiter.isVisible().catch(() => false)) {
+      await weiter.click();
+    }
+
+    await page.getByRole('button', { name: 'Eintrag loggen' }).click();
+    const wieder = page.getByRole('dialog', { name: 'Was hast du getan?' });
+    await expect(wieder).toBeVisible();
+    await expect(wieder.locator('.eintrag-chips').getByRole('button', { name, exact: true })).toHaveAttribute(
+      'aria-pressed',
+      'true',
+    );
+    await expect(wieder.getByRole('button', { name: '30 Min', exact: true })).toHaveAttribute('aria-pressed', 'true');
+    await expect(wieder.locator('[data-eintrag-zuletzt]')).toHaveText('Wie beim letzten Mal');
+    await wieder.getByRole('button', { name: 'Mehr', exact: true }).click();
+    await expect(wieder.getByRole('textbox', { name: 'Notiz', exact: true })).toHaveValue('');
+    await expect(wieder.getByRole('switch', { name: 'Meilenstein' })).toHaveAttribute('aria-checked', 'false');
+    await expect(
+      wieder.locator('[data-gruppe="wofuer"]').getByRole('button', { name: 'Keins', exact: true }),
+    ).toHaveAttribute('aria-pressed', 'true');
+    await expect(wieder.getByLabel('Datum, Heute')).toHaveValue(TESTDATUM);
+    if (faehigkeit) {
+      await expect(
+        wieder.locator('[data-gruppe="faehigkeit"]').getByRole('button', { name: faehigkeit.name, exact: true }),
+      ).toHaveAttribute('aria-pressed', 'true');
+    }
+    await expect(wieder.getByRole('button', { name: /Nachtragen/ })).toHaveCount(0);
+    await expect(wieder.getByRole('button', { name: /\+ Meilenstein/ })).toHaveCount(0);
+    const warten = page.waitForResponse(
+      (antwort) => antwort.url().includes('/api/eintraege') && antwort.request().method() === 'POST',
+    );
+    await wieder.getByRole('button', { name: /Eintragen \+\d+ XP$/ }).click();
+    const antwort = await warten;
+    expect(antwort.ok()).toBe(true);
+    const koerper = (await antwort.json()) as {
+      eintrag: {
+        vorlageId: number;
+        stunden: number | null;
+        notiz: string;
+        meilenstein: boolean;
+        vorhaben: unknown;
+        erstelltAm: string;
+        faehigkeit: { name: string } | null;
+      };
+    };
+    expect(koerper.eintrag.vorlageId).toBe(vorlageId);
+    expect(koerper.eintrag.stunden).toBe(0.5);
+    expect(koerper.eintrag.notiz).toBe('');
+    expect(koerper.eintrag.meilenstein).toBe(false);
+    expect(koerper.eintrag.vorhaben).toBeNull();
+    expect(koerper.eintrag.erstelltAm.startsWith(TESTDATUM)).toBe(true);
+    if (faehigkeit) {
+      expect(koerper.eintrag.faehigkeit?.name).toBe(faehigkeit.name);
+    }
+    await expect(wieder).toBeHidden();
+  });
 });

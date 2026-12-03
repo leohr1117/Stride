@@ -36,6 +36,7 @@ import { sql as m35 } from './35.ts';
 import { sql as m36 } from './36.ts';
 import { sql as m37 } from './37.ts';
 import { sql as m38 } from './38.ts';
+import { sql as m39 } from './39.ts';
 
 export const MIGRATIONEN: string[] = [
   m01,
@@ -76,4 +77,5 @@ export const MIGRATIONEN: string[] = [
   m36,
   m37,
   m38,
+  m39,
 ];

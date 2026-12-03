@@ -341,3 +341,121 @@ test('Namen unter einer Vision rücken 16 px und 32 px ein, Level und Menü blei
     }
   }
 });
+
+test('Ab fünf Projekten klappt die Vision zu und der nächste Schritt bleibt am Projekt', async ({ page }) => {
+  test.setTimeout(60_000);
+  const ziele = await page.request.get('/api/ziele');
+  expect(ziele.ok()).toBe(true);
+  const bestand = (await ziele.json()) as {
+    projekte: { standardVorlageId: number | null }[];
+  };
+  const vorlageId = bestand.projekte.find((zeile) => zeile.standardVorlageId !== null)?.standardVorlageId;
+  expect(vorlageId).toBeTruthy();
+
+  const vision = await page.request.post('/api/visionen', {
+    data: {
+      titel: 'Probevision',
+      beschreibung: '',
+      farbe: '#a78bfa',
+      woopErgebnis: '',
+      woopHindernis: '',
+      woopPlan: '',
+      level: null,
+    },
+  });
+  expect(vision.ok()).toBe(true);
+  const visionId = ((await vision.json()) as { id: number }).id;
+  const projektIds: number[] = [];
+  let vorhabenId: number | null = null;
+  try {
+    for (let nummer = 1; nummer <= 4; nummer += 1) {
+      const angelegt = await page.request.post('/api/projekte', {
+        data: {
+          name: `Probeprojekt ${nummer}`,
+          beschreibung: '',
+          visionId,
+          organisationId: null,
+          standardVorlageId: vorlageId,
+        },
+      });
+      expect(angelegt.ok()).toBe(true);
+      projektIds.push(((await angelegt.json()) as { id: number }).id);
+    }
+    const schritt = await page.request.post(`/api/projekte/${projektIds[0]}/vorhaben`, {
+      data: { titel: 'Probeschritt' },
+    });
+    expect(schritt.ok()).toBe(true);
+    vorhabenId = ((await schritt.json()) as { id: number }).id;
+
+    await page.goto('/ziele');
+    const abschnitt = page.locator('section').filter({
+      has: page.getByRole('heading', { name: 'Probevision', exact: true, level: 2 }),
+    });
+    await expect(abschnitt).toHaveCount(1);
+    for (let nummer = 1; nummer <= 4; nummer += 1) {
+      await expect(abschnitt.getByText(`Probeprojekt ${nummer}`, { exact: true })).toBeVisible();
+    }
+    await expect(abschnitt.getByRole('button', { name: '+4 weitere', exact: true })).toHaveCount(0);
+    await expect(abschnitt.getByRole('button', { name: 'Probevision einklappen', exact: true })).toBeVisible();
+
+    const fuenftes = await page.request.post('/api/projekte', {
+      data: {
+        name: 'Probeprojekt 5',
+        beschreibung: '',
+        visionId,
+        organisationId: null,
+        standardVorlageId: vorlageId,
+      },
+    });
+    expect(fuenftes.ok()).toBe(true);
+    projektIds.push(((await fuenftes.json()) as { id: number }).id);
+
+    await page.goto('/ziele');
+    const zusammen = abschnitt.locator('[data-zeile]').filter({ hasText: '+5 weitere' });
+    await expect(zusammen).toBeVisible();
+    await expect(zusammen).toHaveText('+5 weitere');
+    expect(await zusammen.innerText()).not.toMatch(/[›•·|/]| - | > /);
+    expect(nah((await zusammen.boundingBox())?.height ?? 0, 48)).toBe(true);
+    await expect(abschnitt.getByRole('button', { name: '+5 weitere', exact: true })).toBeVisible();
+    await expect(abschnitt.getByRole('button', { name: 'Probevision ausklappen', exact: true })).toBeVisible();
+    for (let nummer = 1; nummer <= 5; nummer += 1) {
+      await expect(abschnitt.getByText(`Probeprojekt ${nummer}`, { exact: true })).toHaveCount(0);
+    }
+
+    await abschnitt.getByRole('button', { name: '+5 weitere', exact: true }).click();
+    for (let nummer = 1; nummer <= 5; nummer += 1) {
+      await expect(abschnitt.getByText(`Probeprojekt ${nummer}`, { exact: true })).toBeVisible();
+    }
+    const zeile = abschnitt.locator('[data-zeile]').filter({ hasText: 'Probeprojekt 1' });
+    await expect(zeile.locator('.zeile-titel')).toHaveText('Probeprojekt 1');
+    const naechster = zeile.locator('[data-naechster-schritt]');
+    await expect(naechster).toHaveText('Als Nächstes, Probeschritt');
+    const schrittText = await naechster.innerText();
+    expect(schrittText).not.toContain('Probevision');
+    expect(schrittText).not.toMatch(/[›•·|/]| - | > /);
+    const herkunft = zeile.locator('xpath=ancestor::*[@data-herkunft-projekt][1]');
+    await expect(herkunft).toHaveAttribute('data-herkunft-vision', 'Probevision');
+    await expect(herkunft).toHaveAttribute('data-herkunft-projekt', 'Probeprojekt 1');
+    const kopfKasten = await abschnitt.getByRole('heading', { name: 'Probevision', exact: true, level: 2 }).boundingBox();
+    const titelKasten = await zeile.locator('.zeile-titel').boundingBox();
+    const schrittKasten = await naechster.boundingBox();
+    expect(kopfKasten).not.toBeNull();
+    expect(titelKasten).not.toBeNull();
+    expect(schrittKasten).not.toBeNull();
+    expect((kopfKasten?.y ?? 1) < (titelKasten?.y ?? 0)).toBe(true);
+    expect((schrittKasten?.y ?? 0) > (titelKasten?.y ?? 0)).toBe(true);
+    expect(Math.abs((schrittKasten?.x ?? 0) - (titelKasten?.x ?? 0))).toBeLessThanOrEqual(2);
+
+    await abschnitt.getByRole('button', { name: 'Probevision einklappen', exact: true }).click();
+    await expect(abschnitt.getByRole('button', { name: '+5 weitere', exact: true })).toBeVisible();
+    await expect(abschnitt.getByText('Probeprojekt 1', { exact: true })).toHaveCount(0);
+  } finally {
+    if (vorhabenId !== null) {
+      await page.request.delete(`/api/vorhaben/${vorhabenId}`);
+    }
+    for (const id of projektIds) {
+      await page.request.delete(`/api/projekte/${id}`);
+    }
+    await page.request.delete(`/api/visionen/${visionId}`);
+  }
+});

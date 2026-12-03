@@ -76,49 +76,137 @@ export function dreyfusStufe(level: number): string {
   return stufe;
 }
 
-export const ICONS = [
-  'heart-pulse',
-  'leaf',
+const SPORT_ICONS = [
+  'dumbbell',
+  'bike',
+  'mountain',
+  'flame',
   'target',
+  'footprints',
+  'volleyball',
+  'trophy',
+  'medal',
+  'timer',
+  'waves',
+  'sailboat',
+  'tent-tree',
+  'person-standing',
+  'biceps-flexed',
+] as const;
+const GESUNDHEIT_ICONS = [
+  'heart-pulse',
+  'battery-charging',
+  'activity',
+  'pill',
+  'stethoscope',
+  'apple',
+  'salad',
+  'droplet',
+  'moon',
+  'bed',
+  'smile',
+  'heart',
+] as const;
+const ERNAEHRUNG_ICONS = ['chef-hat', 'utensils', 'cooking-pot', 'carrot', 'coffee', 'cup-soda', 'soup', 'wheat'] as const;
+const LERNEN_ICONS = [
+  'book-open',
+  'graduation-cap',
   'brain',
-  'users',
-  'handshake',
-  'coins',
-  'crown',
+  'languages',
+  'library',
+  'notebook-pen',
+  'pencil',
+  'glasses',
+  'microscope',
+  'flask-conical',
+  'calculator',
+  'atom',
+  'globe',
+  'lightbulb',
+] as const;
+const MUSIK_ICONS = ['guitar', 'music', 'piano', 'drum', 'mic', 'headphones', 'radio', 'disc-3', 'audio-lines'] as const;
+const KUNST_ICONS = [
+  'palette',
+  'camera',
+  'feather',
+  'pen-tool',
+  'brush',
+  'scissors',
+  'film',
+  'clapperboard',
+  'image',
+  'shapes',
+] as const;
+const ARBEIT_ICONS = [
+  'briefcase',
+  'clipboard-list',
   'megaphone',
   'hammer',
-  'book-open',
-  'dumbbell',
-  'palette',
-  'battery-charging',
-  'clipboard-list',
+  'wrench',
   'rocket',
-  'sparkles',
-  'flame',
-  'code',
-  'briefcase',
-  'mountain',
+  'presentation',
+  'chart-line',
+  'calendar-check',
+  'list-checks',
+  'mail',
+  'building-2',
+] as const;
+const PROGRAMMIEREN_ICONS = ['code', 'network', 'terminal', 'cpu', 'laptop', 'server', 'bot', 'database', 'git-branch'] as const;
+const FINANZEN_ICONS = ['coins', 'landmark', 'wallet', 'piggy-bank', 'chart-pie', 'receipt', 'banknote'] as const;
+const ALLTAG_ICONS = ['house', 'shopping-cart', 'washing-machine', 'sofa', 'key', 'car', 'bus', 'train-front', 'lamp', 'shirt'] as const;
+const SOZIALES_ICONS = ['users', 'handshake', 'baby', 'dog', 'cat', 'gift', 'message-circle', 'phone', 'party-popper', 'hand'] as const;
+const NATUR_ICONS = ['sprout', 'trees', 'flower-2', 'sun', 'cloud-sun', 'snowflake', 'fish', 'bird', 'leaf'] as const;
+const WERTE_ICONS = [
   'compass',
   'gem',
   'magnet',
-  'wrench',
-  'lightbulb',
-  'guitar',
-  'gamepad',
-  'camera',
-  'bike',
-  'chef-hat',
-  'sprout',
-  'languages',
-  'shield',
   'award',
-  'network',
-  'feather',
-  'landmark',
-  'hand',
+  'crown',
+  'sunrise',
+  'hourglass',
+  'infinity',
+  'anchor',
   'flag',
-  'heart',
-  'graduation-cap',
+  'shield',
+] as const;
+const REISEN_ICONS = ['plane', 'map', 'map-pin', 'luggage', 'ship'] as const;
+const SPIELE_ICONS = ['gamepad', 'puzzle', 'dices', 'chess-knight', 'club'] as const;
+
+export const ICON_THEMEN = [
+  { name: 'Sport und Bewegung', icons: SPORT_ICONS },
+  { name: 'Gesundheit und Körper', icons: GESUNDHEIT_ICONS },
+  { name: 'Ernährung', icons: ERNAEHRUNG_ICONS },
+  { name: 'Lernen und Wissen', icons: LERNEN_ICONS },
+  { name: 'Musik', icons: MUSIK_ICONS },
+  { name: 'Kunst und Kreativität', icons: KUNST_ICONS },
+  { name: 'Arbeit und Karriere', icons: ARBEIT_ICONS },
+  { name: 'Programmieren und Technik', icons: PROGRAMMIEREN_ICONS },
+  { name: 'Finanzen', icons: FINANZEN_ICONS },
+  { name: 'Alltag und Haushalt', icons: ALLTAG_ICONS },
+  { name: 'Soziales und Familie', icons: SOZIALES_ICONS },
+  { name: 'Natur und Draußen', icons: NATUR_ICONS },
+  { name: 'Werte und Haltung', icons: WERTE_ICONS },
+  { name: 'Reisen', icons: REISEN_ICONS },
+  { name: 'Spiele und Hobbys', icons: SPIELE_ICONS },
+] as const;
+
+export const ICONS = [
+  ...SPORT_ICONS,
+  ...GESUNDHEIT_ICONS,
+  ...ERNAEHRUNG_ICONS,
+  ...LERNEN_ICONS,
+  ...MUSIK_ICONS,
+  ...KUNST_ICONS,
+  ...ARBEIT_ICONS,
+  ...PROGRAMMIEREN_ICONS,
+  ...FINANZEN_ICONS,
+  ...ALLTAG_ICONS,
+  ...SOZIALES_ICONS,
+  ...NATUR_ICONS,
+  ...WERTE_ICONS,
+  ...REISEN_ICONS,
+  ...SPIELE_ICONS,
+  'sparkles',
 ] as const;
 export type IconName = (typeof ICONS)[number];
 

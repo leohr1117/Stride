@@ -1,6 +1,6 @@
 import { useMemo, type CSSProperties } from 'react';
 import { Lock } from 'lucide-react';
-import type { Faehigkeit, SkillKnoten } from '../../../../shared/api/index.ts';
+import { knotenSymbol, type Faehigkeit, type SkillKnoten } from '../../../../shared/api/index.ts';
 import { kompakt } from '../../format.ts';
 import { Icon } from '../../components/Icons.tsx';
 import { berechneBaum, type BaumLayout, type BaumPosition } from './skillbaumLayout.ts';
@@ -47,8 +47,19 @@ function xpSchrift(text: string): string {
   return 'text-xs';
 }
 
-function KnotenScheibe({ zustand, farbe, xp }: { zustand: Zustand; farbe: string; xp: number }) {
+function KnotenScheibe({
+  zustand,
+  farbe,
+  xp,
+  icon,
+}: {
+  zustand: Zustand;
+  farbe: string;
+  xp: number;
+  icon: string | null;
+}) {
   const text = kompakt(xp);
+  const symbol = knotenSymbol(icon);
   const stil = { '--skillfarbe': farbe, outlineColor: farbe } as CSSProperties;
   if (zustand === 'verfuegbar') {
     stil.borderColor = farbe;
@@ -66,7 +77,16 @@ function KnotenScheibe({ zustand, farbe, xp }: { zustand: Zustand; farbe: string
       className={`baum-knoten relative flex shrink-0 items-center justify-center overflow-hidden rounded-full border-2 transition duration-200 group-hover:scale-105 group-focus-visible:scale-105 group-focus-visible:outline group-focus-visible:outline-2 group-focus-visible:outline-offset-2 ${flaeche}`}
       style={{ ...stil, width: KNOTEN, height: KNOTEN }}
     >
-      <span className={`zahl max-w-full px-0.5 leading-none font-semibold whitespace-nowrap ${xpSchrift(text)}`}>{text}</span>
+      {symbol ? (
+        <Icon
+          name={symbol}
+          className="size-5"
+          aria-hidden="true"
+          style={zustand === 'frei' ? { filter: 'drop-shadow(0 1px 1px rgb(0 0 0 / 35%))' } : undefined}
+        />
+      ) : (
+        <span className={`zahl max-w-full px-0.5 leading-none font-semibold whitespace-nowrap ${xpSchrift(text)}`}>{text}</span>
+      )}
     </span>
   );
 }
@@ -141,7 +161,7 @@ function Graph({ daten, onWaehlen }: { daten: BaumDaten; onWaehlen: (id: number)
             style={{ left: punkt.x - SPALTE / 2, top: punkt.y - KNOTEN / 2, width: SPALTE }}
           >
             <span className="relative">
-              <KnotenScheibe zustand={knotenZustand} farbe={faehigkeit.farbe} xp={knoten.xp} />
+              <KnotenScheibe zustand={knotenZustand} farbe={faehigkeit.farbe} xp={knoten.xp} icon={knoten.icon} />
               {knotenZustand === 'gesperrt' ? (
                 <span
                   aria-hidden="true"

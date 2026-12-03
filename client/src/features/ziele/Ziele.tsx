@@ -1,11 +1,19 @@
 import { tx } from '../../text.ts';
 import { useQuery } from '@tanstack/react-query';
-import { Plus } from 'lucide-react';
-import { useEffect, useLayoutEffect, useRef, useState, type ReactNode } from 'react';
+import { ChevronRight, Plus } from 'lucide-react';
+import { createContext, useContext, useEffect, useLayoutEffect, useRef, useState, type ReactNode } from 'react';
 import { useLocation, useNavigate } from 'react-router';
 import { createPortal } from 'react-dom';
 import type { Organisation, Projekt, Vision, VorhabenMitProjekt } from '../../../../shared/api/index.ts';
 import { ZIEL_MARKE, zielTitel } from '../../../../shared/spiel/ebenen.ts';
+import {
+  VISIONSRING_MITTE,
+  VISIONSRING_RADIUS,
+  visionsringBogen,
+  visionsringRechnung,
+  visionsringStand,
+  type VisionsringStand,
+} from '../../../../shared/spiel/vision.ts';
 import { api, SCHLUESSEL } from '../../api/index.ts';
 import { useFeiern } from '../../components/Belohnung.tsx';
 import { KettenAnzeige } from '../../components/KettenAnzeige.tsx';
@@ -21,7 +29,12 @@ import { ZielMarke } from '../../components/ZielMarke.tsx';
 import { kurzesDatum, zahl } from '../../format.ts';
 import { useEbenen } from '../../funktionen.ts';
 import { gliedereProjekte } from '../../projektHierarchie.ts';
+import { KlappEbene, faengtEingeklapptAn, weitereAnzahl } from './ebenenKlappen.tsx';
+import { naechsteSchritte } from './naechsterSchritt.ts';
 import { useMutation, useQueryClient } from '@tanstack/react-query';
+
+const KEINE_SCHRITTE: ReadonlyMap<number, string> = new Map();
+const SchritteKontext = createContext<ReadonlyMap<number, string>>(KEINE_SCHRITTE);
 
 export function ZieleSeite() {
   const ebenen = useEbenen();
@@ -105,8 +118,10 @@ export function ZieleSeite() {
   const neuesProjekt = (visionId: number | null, organisationId: number | null) =>
     setBearbeitung({ art: 'projekt', projekt: null, visionId, organisationId });
   const detail = detailId === null ? null : (ziele.visionen.find((vision) => vision.id === detailId) ?? null);
+  const schritte = ebenen.vorhaben ? naechsteSchritte(ziele.vorhaben) : KEINE_SCHRITTE;
 
   return (
+    <SchritteKontext.Provider value={schritte}>
     <DichteZeilen>
     <div className="ziele-seite space-y-6">
       {neuPunkte.length > 0 && (
@@ -151,41 +166,64 @@ export function ZieleSeite() {
         />
       )}
 
-      {gliederung.visionen.map((ast) => (
-        <section key={ast.vision.id}>
-          <Liste className={ast.vision.level !== null ? 'menue-spalte' : ''}>
-            <VisionKopf vision={ast.vision} onOeffnen={() => setDetailId(ast.vision.id)} />
-            {ast.direkte.map((projekt) => (
-              <div key={projekt.id} data-ast="vision">
-                <ProjektZeile projekt={projekt} namensEinzug={16} />
-              </div>
-            ))}
-            {ast.organisationen.map((gruppe) => (
-              <div key={gruppe.organisation.id} data-ast="organisation">
-                <OrganisationsKopf
-                  organisation={gruppe.organisation}
-                  namensEinzug={16}
-                  onBearbeiten={() => setBearbeitung({ art: 'organisation', organisation: gruppe.organisation })}
-                />
-                {gruppe.projekte.length > 0 && (
-                  <div className="liste">
-                    {gruppe.projekte.map((projekt) => (
-                      <ProjektZeile key={projekt.id} projekt={projekt} namensEinzug={32} />
-                    ))}
-                  </div>
+      {gliederung.visionen.map((ast) => {
+        const projekte =
+          ast.direkte.length + ast.organisationen.reduce((summe, gruppe) => summe + gruppe.projekte.length, 0);
+        return (
+          <section key={ast.vision.id}>
+            <Liste className={ast.vision.level !== null ? 'menue-spalte' : ''}>
+              <KlappEbene
+                kennung={`vision-${ast.vision.id}`}
+                name={ast.vision.titel}
+                anzahl={weitereAnzahl(projekte, ast.organisationen.length)}
+                anfang={faengtEingeklapptAn(projekte)}
+                art="menue"
+                einzug={namensEinzugKlasse(16)}
+                kopf={({ knopf }) => (
+                  <VisionKopf
+                    vision={ast.vision}
+                    stand={visionsringStand(ast.vision.id, ziele.projekte, ziele.organisationen)}
+                    onOeffnen={() => setDetailId(ast.vision.id)}
+                    klapp={knopf}
+                  />
                 )}
-              </div>
-            ))}
-          </Liste>
-        </section>
-      ))}
+              >
+                {ast.direkte.map((projekt) => (
+                  <div
+                    key={projekt.id}
+                    data-ast="vision"
+                    data-herkunft-projekt={projekt.name}
+                    data-herkunft-vision={ast.vision.titel}
+                  >
+                    <ProjektZeile projekt={projekt} namensEinzug={16} />
+                  </div>
+                ))}
+                {ast.organisationen.map((gruppe) => (
+                  <OrgAst
+                    key={gruppe.organisation.id}
+                    organisation={gruppe.organisation}
+                    projekte={gruppe.projekte}
+                    kopfEinzug={16}
+                    projektEinzug={32}
+                    listenKlasse="liste"
+                    visionName={ast.vision.titel}
+                    onBearbeiten={() => setBearbeitung({ art: 'organisation', organisation: gruppe.organisation })}
+                  />
+                ))}
+              </KlappEbene>
+            </Liste>
+          </section>
+        );
+      })}
 
       {ebenen.visionen && gliederung.lose.length > 0 && (
         <section>
           <AbschnittKopf titel={tx('Ohne {name}', { name: tx(ZIEL_MARKE.visionen.name) })} />
           <Liste>
             {gliederung.lose.map((projekt) => (
-              <ProjektZeile key={projekt.id} projekt={projekt} />
+              <div key={projekt.id} data-herkunft-projekt={projekt.name}>
+                <ProjektZeile projekt={projekt} />
+              </div>
             ))}
           </Liste>
         </section>
@@ -201,19 +239,15 @@ export function ZieleSeite() {
           />
           <Liste>
             {gliederung.freieOrganisationen.map((gruppe) => (
-              <div key={gruppe.organisation.id} data-ast="organisation">
-                <OrganisationsKopf
-                  organisation={gruppe.organisation}
-                  onBearbeiten={() => setBearbeitung({ art: 'organisation', organisation: gruppe.organisation })}
-                />
-                {gruppe.projekte.length > 0 && (
-                  <div className="liste organisation-einzug">
-                    {gruppe.projekte.map((projekt) => (
-                      <ProjektZeile key={projekt.id} projekt={projekt} />
-                    ))}
-                  </div>
-                )}
-              </div>
+              <OrgAst
+                key={gruppe.organisation.id}
+                organisation={gruppe.organisation}
+                projekte={gruppe.projekte}
+                kopfEinzug={0}
+                projektEinzug={0}
+                listenKlasse="liste organisation-einzug"
+                onBearbeiten={() => setBearbeitung({ art: 'organisation', organisation: gruppe.organisation })}
+              />
             ))}
           </Liste>
         </section>
@@ -222,19 +256,15 @@ export function ZieleSeite() {
       {!ebenen.visionen && ebenen.organisationen && gliederung.freieOrganisationen.length > 0 && (
         <Liste>
           {gliederung.freieOrganisationen.map((gruppe) => (
-            <div key={gruppe.organisation.id} data-ast="organisation">
-              <OrganisationsKopf
-                organisation={gruppe.organisation}
-                onBearbeiten={() => setBearbeitung({ art: 'organisation', organisation: gruppe.organisation })}
-              />
-              {gruppe.projekte.length > 0 && (
-                <div className="liste organisation-einzug">
-                  {gruppe.projekte.map((projekt) => (
-                    <ProjektZeile key={projekt.id} projekt={projekt} />
-                  ))}
-                </div>
-              )}
-            </div>
+            <OrgAst
+              key={gruppe.organisation.id}
+              organisation={gruppe.organisation}
+              projekte={gruppe.projekte}
+              kopfEinzug={0}
+              projektEinzug={0}
+              listenKlasse="liste organisation-einzug"
+              onBearbeiten={() => setBearbeitung({ art: 'organisation', organisation: gruppe.organisation })}
+            />
           ))}
         </Liste>
       )}
@@ -242,7 +272,9 @@ export function ZieleSeite() {
       {!ebenen.visionen && ebenen.projekte && gliederung.lose.length > 0 && (
         <Liste>
           {gliederung.lose.map((projekt) => (
-            <ProjektZeile key={projekt.id} projekt={projekt} />
+            <div key={projekt.id} data-herkunft-projekt={projekt.name}>
+              <ProjektZeile projekt={projekt} />
+            </div>
           ))}
         </Liste>
       )}
@@ -254,7 +286,13 @@ export function ZieleSeite() {
         <Abschnitt titel="Archiv" zusatz={`(${zahl(archivZahl)})`} kennung="ziele-archiv" anfangEingeklappt>
           <Liste>
             {archivVisionen.map((vision) => (
-              <ArchivVision key={vision.id} vision={vision} onOeffnen={() => setDetailId(vision.id)} onBearbeiten={() => setBearbeitung({ art: 'vision', vision })} />
+              <ArchivVision
+                key={vision.id}
+                vision={vision}
+                stand={visionsringStand(vision.id, ziele.projekte, ziele.organisationen)}
+                onOeffnen={() => setDetailId(vision.id)}
+                onBearbeiten={() => setBearbeitung({ art: 'vision', vision })}
+              />
             ))}
             {archivOrganisationen.map((organisation) => (
               <ArchivOrganisation
@@ -274,6 +312,7 @@ export function ZieleSeite() {
       {detail && (
         <VisionDetail
           vision={detail}
+          stand={visionsringStand(detail.id, ziele.projekte, ziele.organisationen)}
           organisationen={
             ebenen.organisationen ? ziele.organisationen.filter((organisation) => organisation.visionId === detail.id && !organisation.archiviert) : []
           }
@@ -298,6 +337,7 @@ export function ZieleSeite() {
       )}
     </div>
     </DichteZeilen>
+    </SchritteKontext.Provider>
   );
 }
 
@@ -377,7 +417,7 @@ function NeuMenue({
   );
 }
 
-function visionTitel(vision: Vision, onOeffnen: () => void) {
+function visionTitel(vision: Vision, onOeffnen: () => void, stand: VisionsringStand) {
   const level = vision.level;
   const titelId = `vision-titel-${vision.id}`;
   return (
@@ -386,7 +426,7 @@ function visionTitel(vision: Vision, onOeffnen: () => void) {
       className={`pointer-events-auto flex w-full min-w-0 items-center text-base font-semibold leading-[22px]${level !== null ? ' gap-[12px]' : ''}`}
     >
       {level !== null ? (
-        <VisionRing level={level} farbe={vision.farbe} onOeffnen={onOeffnen} />
+        <VisionRing level={level} farbe={vision.farbe} stand={stand} onOeffnen={onOeffnen} />
       ) : (
         <Farbpunkt farbe={vision.farbe} className="me-2" />
       )}
@@ -399,50 +439,117 @@ function visionTitel(vision: Vision, onOeffnen: () => void) {
   );
 }
 
-function organisationsTitel(organisation: Organisation) {
+function organisationsTitel(
+  organisation: Organisation,
+  klapp: { knopf: ReactNode; offen: boolean } | null = null,
+) {
   return (
-    <h3 className="flex min-w-0 items-center text-[13px] font-semibold leading-[18px] text-leise">
-      <Farbpunkt farbe={organisation.farbe} groesse={8} className="me-2" />
-      <span className="min-w-0 truncate">{organisation.name}</span>
-    </h3>
+    <>
+      {klapp?.knopf}
+      <h3
+        className={`flex min-w-0 items-center text-[13px] font-semibold leading-[18px] text-leise${klapp ? ' w-full' : ''}`}
+      >
+        <Farbpunkt farbe={organisation.farbe} groesse={8} className="me-2" />
+        <span className="min-w-0 truncate">{organisation.name}</span>
+        {klapp ? (
+          <ChevronRight aria-hidden className={`ms-1 size-4 shrink-0${klapp.offen ? ' rotate-90' : ''}`} />
+        ) : null}
+      </h3>
+    </>
   );
 }
 
-function VisionRing({ level, farbe, onOeffnen }: { level: number; farbe: string; onOeffnen: () => void }) {
+function VisionRing({
+  level,
+  farbe,
+  stand,
+  onOeffnen,
+}: {
+  level: number;
+  farbe: string;
+  stand: VisionsringStand;
+  onOeffnen?: () => void;
+}) {
   const ganz = tx('Lvl {level}', { level });
   const roh = String(level);
   const stelle = ganz.lastIndexOf(roh);
   const prefix = stelle >= 0 ? ganz.slice(0, stelle) : '';
   const sichtbar = stelle >= 0 ? ganz.slice(stelle) : ganz;
-  return (
-    <button
-      type="button"
-      data-visionsring=""
-      onClick={onOeffnen}
-      className="pointer-events-auto relative inline-flex size-11 shrink-0 items-center justify-center border-0 bg-transparent p-0 text-inherit"
-    >
+  const rechnung = visionsringRechnung(stand);
+  const bogen = visionsringBogen(rechnung.anteil);
+  const anteil = rechnung.alle === 0 ? 'leer' : `${rechnung.erreicht}/${rechnung.alle}`;
+  const grafik = (
+    <>
       <svg viewBox="0 0 44 44" className="pointer-events-none absolute inset-0 size-full" aria-hidden="true">
-        <circle cx="22" cy="22" r="19" fill="none" stroke={farbe} strokeWidth="1.5" />
+        <circle cx={VISIONSRING_MITTE} cy={VISIONSRING_MITTE} r={VISIONSRING_RADIUS} fill="none" stroke={farbe} strokeWidth="1.5" />
+        {bogen.voll ? (
+          <circle
+            data-visionsfuellung=""
+            cx={VISIONSRING_MITTE}
+            cy={VISIONSRING_MITTE}
+            r={VISIONSRING_RADIUS}
+            fill="none"
+            stroke={farbe}
+            strokeWidth="3"
+          />
+        ) : null}
+        {bogen.anteil !== null && bogen.anteil > 0 && !bogen.voll ? (
+          <circle
+            data-visionsfuellung=""
+            cx={VISIONSRING_MITTE}
+            cy={VISIONSRING_MITTE}
+            r={VISIONSRING_RADIUS}
+            fill="none"
+            stroke={farbe}
+            strokeWidth="3"
+            strokeLinecap="round"
+            strokeDasharray={`${bogen.strich} ${bogen.luecke}`}
+            transform={`rotate(-90 ${VISIONSRING_MITTE} ${VISIONSRING_MITTE})`}
+          />
+        ) : null}
+        {bogen.punkt ? (
+          <circle data-visionspunkt="" cx={bogen.punkt.cx} cy={bogen.punkt.cy} r="2" fill={farbe} />
+        ) : null}
       </svg>
       <span className="sr-only">{prefix}</span>
-      <LevelStufe
-        level={level}
-        className="relative zahl text-[10px] leading-none font-semibold"
-        data-visionszahl=""
-      >
+      <LevelStufe level={level} className="relative zahl text-[10px] leading-none font-semibold" data-visionszahl="">
         {sichtbar}
       </LevelStufe>
+    </>
+  );
+  const klasse = 'pointer-events-auto relative inline-flex size-11 shrink-0 items-center justify-center border-0 bg-transparent p-0 text-inherit';
+  if (!onOeffnen) {
+    return (
+      <span data-visionsring="" data-visionsanteil={anteil} className={klasse}>
+        {grafik}
+      </span>
+    );
+  }
+  return (
+    <button type="button" data-visionsring="" data-visionsanteil={anteil} onClick={onOeffnen} className={klasse}>
+      {grafik}
     </button>
   );
 }
 
-function VisionKopf({ vision, onOeffnen }: { vision: Vision; onOeffnen: () => void }) {
+function VisionKopf({
+  vision,
+  stand,
+  onOeffnen,
+  klapp,
+}: {
+  vision: Vision;
+  stand: VisionsringStand;
+  onOeffnen: () => void;
+  klapp?: ReactNode;
+}) {
   return (
     <Zeile
       typ="lesen"
       className="vision-kopf"
       name={vision.titel}
-      titel={visionTitel(vision, onOeffnen)}
+      titel={visionTitel(vision, onOeffnen, stand)}
+      menue={klapp}
     />
   );
 }
@@ -461,10 +568,12 @@ function OrganisationsKopf({
   organisation,
   onBearbeiten,
   namensEinzug = 0,
+  klapp = null,
 }: {
   organisation: Organisation;
   onBearbeiten: () => void;
   namensEinzug?: 0 | 16;
+  klapp?: { knopf: ReactNode; offen: boolean } | null;
 }) {
   const einzug = namensEinzugKlasse(namensEinzug);
   return (
@@ -485,7 +594,7 @@ function OrganisationsKopf({
           typ="lesen"
           className={`organisation-kopf${organisation.archiviert ? ' opacity-50' : ''}${einzug ? ` ${einzug}` : ''}`}
           name={organisation.name}
-          titel={organisationsTitel(organisation)}
+          titel={organisationsTitel(organisation, klapp)}
           menue={menue}
         />
       )}
@@ -493,9 +602,60 @@ function OrganisationsKopf({
   );
 }
 
+function OrgAst({
+  organisation,
+  projekte,
+  kopfEinzug,
+  projektEinzug,
+  listenKlasse,
+  visionName,
+  onBearbeiten,
+}: {
+  organisation: Organisation;
+  projekte: Projekt[];
+  kopfEinzug: 0 | 16;
+  projektEinzug: 0 | 32;
+  listenKlasse: string;
+  visionName?: string;
+  onBearbeiten: () => void;
+}) {
+  return (
+    <div data-ast="organisation">
+      <KlappEbene
+        kennung={`organisation-${organisation.id}`}
+        name={organisation.name}
+        anzahl={projekte.length}
+        anfang={false}
+        art="flaeche"
+        einzug={namensEinzugKlasse(projektEinzug)}
+        huelle={listenKlasse}
+        kopf={({ knopf, offen }) => (
+          <OrganisationsKopf
+            organisation={organisation}
+            namensEinzug={kopfEinzug}
+            onBearbeiten={onBearbeiten}
+            klapp={projekte.length > 0 ? { knopf, offen } : null}
+          />
+        )}
+      >
+        {projekte.length > 0 && (
+          <div className={listenKlasse}>
+            {projekte.map((projekt) => (
+              <div key={projekt.id} data-herkunft-projekt={projekt.name} data-herkunft-vision={visionName}>
+                <ProjektZeile projekt={projekt} namensEinzug={projektEinzug} />
+              </div>
+            ))}
+          </div>
+        )}
+      </KlappEbene>
+    </div>
+  );
+}
+
 function ProjektZeile({ projekt, namensEinzug = 0 }: { projekt: Projekt; namensEinzug?: 0 | 16 | 32 }) {
   const einzug = namensEinzugKlasse(namensEinzug);
   const mitKette = projekt.kette.laenge >= 2;
+  const schritt = useContext(SchritteKontext).get(projekt.id);
   return (
     <SchnellZeile
       hintergrund="bg-flaeche"
@@ -507,6 +667,7 @@ function ProjektZeile({ projekt, namensEinzug = 0 }: { projekt: Projekt; namensE
           nach={`/projekte/${projekt.id}`}
           name={projekt.name}
           className={`${projekt.archiviert ? 'opacity-50' : ''}${einzug ? ` ${einzug}` : ''}`}
+          unterzeile={schritt ? tx('Als Nächstes, {schritt}', { schritt }) : undefined}
           neben={
             mitKette ? (
               <span className="inline-flex min-w-0 items-center [&_svg]:size-3!">
@@ -535,6 +696,7 @@ function ProjektZeile({ projekt, namensEinzug = 0 }: { projekt: Projekt; namensE
 
 function VisionDetail({
   vision,
+  stand,
   organisationen,
   projekteVonOrganisation,
   mitProjekten,
@@ -544,6 +706,7 @@ function VisionDetail({
   onProjektNeu,
 }: {
   vision: Vision;
+  stand: VisionsringStand;
   organisationen: Organisation[];
   projekteVonOrganisation: (organisationId: number) => Projekt[];
   mitProjekten: boolean;
@@ -568,6 +731,11 @@ function VisionDetail({
       }
     >
       <div className="space-y-4">
+        {vision.level !== null ? (
+          <div>
+            <VisionRing level={vision.level} farbe={vision.farbe} stand={stand} />
+          </div>
+        ) : null}
         {abschluss.fehler}
         {vision.beschreibung ? <p className="text-sm">{vision.beschreibung}</p> : null}
         {vision.woopPlan ? (
@@ -783,10 +951,12 @@ function FreieVorhaben({ vorhaben }: { vorhaben: VorhabenMitProjekt[] }) {
 
 function ArchivVision({
   vision,
+  stand,
   onOeffnen,
   onBearbeiten,
 }: {
   vision: Vision;
+  stand: VisionsringStand;
   onOeffnen: () => void;
   onBearbeiten: () => void;
 }) {
@@ -798,7 +968,7 @@ function ArchivVision({
       ziel={{ art: 'vision', id: vision.id, name: vision.titel, archiviert: true, loeschbar: vision.loeschbar }}
     >
       {(menue) => (
-        <Zeile typ="lesen" className="opacity-50" name={vision.titel} titel={visionTitel(vision, onOeffnen)} menue={menue} />
+        <Zeile typ="lesen" className="opacity-50" name={vision.titel} titel={visionTitel(vision, onOeffnen, stand)} menue={menue} />
       )}
     </SchnellZeile>
   );

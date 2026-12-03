@@ -66,7 +66,7 @@ test('Chips messen 36 px, das Eintrag-Blatt bleibt auf einem Schirm', async ({ p
   const reihe = dialog.locator('[data-gruppe="taetigkeit"] .chip-reihe');
   const knoepfe = reihe.getByRole('button');
   await expect.poll(() => knoepfe.count()).toBeGreaterThan(1);
-  await expect(knoepfe.nth(0)).toHaveAttribute('aria-pressed', 'true');
+  await expect(reihe.getByRole('button', { pressed: true })).toHaveCount(1);
   const [erster, zweiter] = await knoepfe.evaluateAll((liste) =>
     liste.slice(0, 2).map((knopf) => {
       const kasten = knopf.getBoundingClientRect();
@@ -80,7 +80,7 @@ test('Chips messen 36 px, das Eintrag-Blatt bleibt auf einem Schirm', async ({ p
   }
   const innen = await reihe.evaluate((element) => Number.parseFloat(getComputedStyle(element).paddingRight));
   expect(Math.abs(innen - 16)).toBeLessThanOrEqual(1);
-  const label = await dialog.locator('[data-gruppe="taetigkeit"] p').evaluate((element) => {
+  const label = await dialog.locator('[data-gruppe="taetigkeit"] p:not([data-eintrag-zuletzt])').evaluate((element) => {
     const stil = getComputedStyle(element);
     return { groesse: stil.fontSize, zeile: stil.lineHeight, gewicht: Number(stil.fontWeight) };
   });

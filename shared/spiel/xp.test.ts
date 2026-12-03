@@ -1,4 +1,5 @@
 import { describe, expect, it } from 'vitest';
+import { tagPlus } from './datum.ts';
 import { standardFunktionen } from './funktionen.ts';
 import {
   aktiveGewichte,
@@ -13,6 +14,10 @@ import {
   projektAbschlussBonus,
   verteileNachGewichten,
   verteileTaetigkeit,
+  vorschauBetrag,
+  vorschauFaktor,
+  vorschauKettenlaenge,
+  vorschauKettenlaengeAm,
   vorschauXp,
 } from './xp.ts';
 
@@ -202,6 +207,98 @@ describe('vorschauXp', () => {
       ),
     ).toBe(10);
     expect(vorschauXp(0.5, [{ attributId: 1, gewicht: 50 }], false)).toBe(16);
+  });
+
+  it('lässt Kettenlänge 0 wie ohne Kette', () => {
+    const gewicht = [{ attributId: 1, gewicht: 100 }];
+    expect(vorschauFaktor()).toBe(1);
+    expect(vorschauXp(0.5, gewicht, true, { kettenLaenge: 0, erschoepfung: [] })).toBe(16);
+    expect(vorschauXp(0.5, gewicht, true)).toBe(vorschauXp(0.5, gewicht, true, { kettenLaenge: 0, erschoepfung: [] }));
+  });
+
+  it('nimmt die Kette von einem Tag in die festen Prozente', () => {
+    const lage = { kettenLaenge: 1, erschoepfung: [] };
+    expect(vorschauXp(0.5, [{ attributId: 1, gewicht: 100 }], true, lage)).toBe(17);
+    expect(vorschauXp(0.5, [{ attributId: 1, gewicht: 50 }], true, lage)).toBe(9);
+  });
+
+  it('rundet allgemeine und gezielte Erschöpfung wie die Buchung', () => {
+    const lage = {
+      kettenLaenge: 1,
+      erschoepfung: [
+        { zielId: null, faktor: 0.9 },
+        { zielId: 7, faktor: 0.8 },
+      ],
+    };
+    const xp = eintragXp(1, vorschauFaktor(lage));
+    expect(vorschauXp(1, [{ attributId: 7, gewicht: 100 }], true, lage)).toBe(Math.round(xp * 0.8));
+    expect(vorschauXp(1, [{ attributId: 7, gewicht: 100 }], true, lage)).toBe(19);
+  });
+
+  it('lässt eine gezielte Regel an einem anderen Attribut liegen', () => {
+    const mitFremder = {
+      kettenLaenge: 1,
+      erschoepfung: [
+        { zielId: null, faktor: 0.9 },
+        { zielId: 2, faktor: 0.5 },
+      ],
+    };
+    const ohneGezielt = { kettenLaenge: 1, erschoepfung: [{ zielId: null, faktor: 0.9 }] };
+    const gewicht = [{ attributId: 1, gewicht: 100 }];
+    expect(vorschauXp(1, gewicht, true, mitFremder)).toBe(vorschauXp(1, gewicht, true, ohneGezielt));
+  });
+
+  it('multipliziert zwei gezielte Regeln und rundet einmal', () => {
+    const lage = {
+      kettenLaenge: 1,
+      erschoepfung: [
+        { zielId: 1, faktor: 0.9 },
+        { zielId: 1, faktor: 0.8 },
+      ],
+    };
+    const vorher = vorschauXp(1, [{ attributId: 1, gewicht: 100 }], true, { kettenLaenge: 1, erschoepfung: [] });
+    expect(vorschauXp(1, [{ attributId: 1, gewicht: 100 }], true, lage)).toBe(Math.round(vorher * 0.9 * 0.8));
+  });
+});
+
+describe('vorschauBetrag', () => {
+  it('nimmt ohne positives Gewicht die volle Eintrags-XP', () => {
+    const lage = { kettenLaenge: 1, erschoepfung: [{ zielId: null, faktor: 0.9 }] };
+    expect(vorschauBetrag(1, [], true, lage)).toBe(eintragXp(1, vorschauFaktor(lage)));
+    expect(vorschauBetrag(1, [{ attributId: 1, gewicht: 0 }], false, lage)).toBe(eintragXp(1, vorschauFaktor(lage)));
+  });
+});
+
+describe('vorschauKettenlaenge', () => {
+  it('hält heute bei erfasstem Tag und hebt einen neuen Tag an', () => {
+    expect(vorschauKettenlaenge({ heuteErfasst: true, serie: { laenge: 5 } }, false)).toBe(0);
+    expect(vorschauKettenlaenge({ heuteErfasst: true, serie: { laenge: 5 } }, true)).toBe(5);
+    expect(vorschauKettenlaenge({ heuteErfasst: false, serie: { laenge: 5 } }, true)).toBe(6);
+    expect(vorschauKettenlaenge({ heuteErfasst: false, serie: { laenge: 0 } }, true)).toBe(1);
+  });
+
+  it('liest heute aus der Serie, auch bei leerer Heatmap', () => {
+    const stand = { heuteErfasst: true, serie: { laenge: 36 } };
+    expect(vorschauKettenlaengeAm('2026-11-10', '2026-11-10', stand, [], true)).toBe(36);
+    expect(vorschauKettenlaengeAm('', '2026-11-10', stand, [], true)).toBe(36);
+  });
+
+  it('zieht in der laufenden Kette die Tage nach dem Eintrag ab', () => {
+    const heute = '2026-11-10';
+    const tage = ['2026-11-08', '2026-11-09', heute];
+    const stand = { heuteErfasst: true, serie: { laenge: 3 } };
+    expect(vorschauKettenlaengeAm('2026-11-09', heute, stand, tage, true)).toBe(2);
+    expect(vorschauKettenlaengeAm('2026-11-09', heute, stand, tage, false)).toBe(2);
+  });
+
+  it('reicht eine Kette über das sichtbare Fenster zurück', () => {
+    const heute = '2026-11-10';
+    const tage: string[] = [];
+    for (let versatz = 20; versatz >= 0; versatz -= 1) {
+      tage.push(tagPlus(heute, -versatz));
+    }
+    const stand = { heuteErfasst: true, serie: { laenge: 100 } };
+    expect(vorschauKettenlaengeAm('2026-11-01', heute, stand, tage, true)).toBe(91);
   });
 });
 

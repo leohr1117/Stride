@@ -395,7 +395,7 @@ async function nimmAnsichten(seite: Page, fassung: string, sprache: Sprache, sic
       { breite: sicht.bildBreite, hoehe: sicht.bildHoehe, geraetePixel: sicht.geraetePixel },
       verboten,
     );
-  const xp = sprache === 'en' ? /\+\d+ XP, plus chain/ : /\+\d+ XP, plus Kette/;
+  const xp = /\+\d+ XP/;
 
   await seite.goto('/');
   await expect(seite.getByRole('heading', { name: zeige('Heute', sprache), exact: true })).toBeVisible();

@@ -787,6 +787,33 @@ html[data-eingabe='zeiger'] :focus {
   }
 }
 
+@keyframes abschluss-setzen {
+  from {
+    transform: translateY(12px);
+  }
+  to {
+    transform: translateY(0);
+  }
+}
+
+.abschluss-gegenstand {
+  animation: abschluss-setzen 700ms ease-out 1;
+}
+
+/* Die Ausnahme steht nach der Animation, sonst gewinnt die spätere Regel. */
+@media (prefers-reduced-motion: reduce) {
+  .abschluss-gegenstand {
+    animation: none;
+  }
+}
+
+@media (prefers-reduced-motion: no-preference) {
+  :root[data-effekte='reduziert'] .abschluss-gegenstand,
+  :root[data-effekte='aus'] .abschluss-gegenstand {
+    animation: none;
+  }
+}
+
 :root[data-glimmen='aus'] .skill-leuchten {
   animation: none;
 }
@@ -1118,8 +1145,9 @@ button.chip.prio-chip[data-prio='4'][aria-pressed='true'] .prio-punkt {
   height: var(--sicht-hoehe);
 }
 
-/* Stabiler Scrollbar-Gutter lässt rechts einen leeren Streifen, den feste Blätter nicht füllen. */
-html:has(.dialog-lage) {
+/* Stabiler Scrollbar-Gutter lässt rechts einen leeren Streifen, den ein offenes Blatt nicht füllt.
+   Die ausblendende Schicht bleibt kurz im Baum und darf den Gutter nicht mehr umschalten. */
+html:has(.dialog-offen, [data-projekt-abschluss]) {
   scrollbar-gutter: auto;
 }
 

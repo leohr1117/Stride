@@ -6,11 +6,11 @@ Wupo ist eine Web-App, die den eigenen Alltag wie ein Rollenspiel führt: Du tr�
 
 ## Funktionen
 
-- **Einträge:** Eine Tätigkeit eintragen bringt XP; die Dauer wählst du ab 15 Minuten oder gibst sie selbst ein. Die Punkte verteilen sich in festen Prozent auf Attribute. Eine Tätigkeit kann auch nur XP abziehen. So ein Eintrag zählt nicht für die Tageskette, für Erfolge bei Einträgen und Stunden und nicht für die Erfahrung von Projekt und Fähigkeit. Tätigkeiten legst du selbst an und ordnest sie.
-- **Ziele:** Visionen, Organisationen und Projekte mit eigenem Level, dazu offene Vorhaben.
+- **Einträge:** Eine Tätigkeit eintragen bringt XP; die Dauer wählst du ab 15 Minuten oder gibst sie selbst ein. Beim nächsten Mal sind Tätigkeit und Dauer schon wie beim letzten Mal ausgefüllt. Die Punkte verteilen sich in festen Prozent auf Attribute. Eine Tätigkeit kann auch nur XP abziehen. So ein Eintrag zählt nicht für die Tageskette, für Erfolge bei Einträgen und Stunden und nicht für die Erfahrung von Projekt und Fähigkeit. Tätigkeiten legst du selbst an und ordnest sie.
+- **Ziele:** Visionen, Organisationen und Projekte mit eigenem Level, dazu offene Vorhaben. Der Ring einer Vision mit Level füllt sich nach abgeschlossenen Projekten und erreichten Meilensteinen, archivierte zählen nicht. Ohne Projekte und Meilensteine bleibt er leer, ohne Level bleibt der Farbpunkt. Visionen und Organisationen lassen sich einklappen. Ab fünf Projekten startet eine Vision eingeklappt.
 - **Tageskette:** Ein Streak für jeden aktiven Tag, mit Schutz bei Pausen und einer Rückkehr nach einer Unterbrechung. Unter Bereiche lässt sich der Streak aussetzen; die Länge bleibt, neue Einträge haben dabei Momentum 1,0.
 - **Gegner und Bosse:** Vorhaben können als Gegner oder Boss mit Deadline laufen. Ist die Deadline verpasst, kostet das XP.
-- **Profil:** Können und Haben als Attribute, ein Baum aus Fähigkeiten, Investitionen, Klassen und Titel. Optional verlieren Attribute ohne Einträge mit der Zeit an Wert.
+- **Profil:** Können und Haben als Attribute, ein Baum aus Fähigkeiten, Investitionen, Klassen und Titel. Ein Fähigkeitsknoten kann ein eigenes Symbol haben, sonst steht die XP-Zahl in der Scheibe. Optional verlieren Attribute ohne Einträge mit der Zeit an Wert.
 - **Investitionen:** Eine Investition kann XP eines Attributs kosten. Beim Betrag gibt es Vorschläge, Betrag und Bonus-Stufe bleiben frei wählbar. Eine eigene Investition oder ein geschafftes Projekt gibt dauerhaft mehr XP. Eine Investition gibt Bonus auf ein Attribut, ein Projekt oder eine Vision, eine Fähigkeit, oder auf mehrere davon.
 - **Rückschau:** Verlauf aller Einträge, Rückblick und Statistik.
 - **Vorbilder:** Vergleich des eigenen Profils mit bekannten Personen.

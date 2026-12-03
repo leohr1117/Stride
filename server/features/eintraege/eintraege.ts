@@ -8,6 +8,7 @@ import type {
   EintragDaten,
   EintragErgebnis,
   EintragFilter,
+  EintragVorbelegung,
   ProtokollArt,
   ProtokollZeile,
   SkillEreignis,
@@ -315,6 +316,27 @@ function ladeSkillEreignisse(ids: number[]): Map<number, SkillEreignis> {
     ...ids,
   );
   return new Map(zeilen.map((zeile) => [zeile.knotenId, zeile]));
+}
+
+/** Der jüngste Eintrag ohne Abzug, dessen Tätigkeit zur Stelle passt. */
+export function ladeEintragVorbelegung(projektId: number | null): EintragVorbelegung | null {
+  return (
+    eine<EintragVorbelegung>(
+      `SELECT e.vorlage_id AS vorlageId, e.stunden AS stunden,
+              CASE WHEN f.id IS NOT NULL AND f.archiviert = 0 THEN e.faehigkeit_id ELSE NULL END AS faehigkeitId
+       FROM eintraege e
+       JOIN vorlagen v ON v.id = e.vorlage_id AND v.archiviert = 0
+       LEFT JOIN faehigkeiten f ON f.id = e.faehigkeit_id
+       WHERE e.nur_abzug = 0
+         AND (v.projekt_id IS NULL OR v.projekt_id = ?)
+         AND (? IS NULL OR e.projekt_id IS NULL OR e.projekt_id = ?)
+       ORDER BY e.erstellt_am DESC, e.id DESC
+       LIMIT 1`,
+      projektId,
+      projektId,
+      projektId,
+    ) ?? null
+  );
 }
 
 export function ladeChronik(filter: EintragFilter, cursor: string | undefined, limit: number): ChronikSeite {

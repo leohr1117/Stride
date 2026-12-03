@@ -1,5 +1,5 @@
 import { expect, test, type Locator, type Page } from './uhr.ts';
-import { anmelden, ohneSeitlichenUeberlauf } from './helfer.ts';
+import { anmelden, eintragVorschauZahl, ohneSeitlichenUeberlauf } from './helfer.ts';
 
 const NAME = 'Anteile Test';
 const GEWICHTE = [
@@ -467,23 +467,26 @@ test('Tätigkeit nur mit Abzug lässt sich speichern, der Eintrag bucht nur den 
     await eintrag.getByRole('button', { name: zielName, exact: true }).click();
     await eintrag.getByRole('button', { name, exact: true }).click();
     await eintrag.getByRole('button', { name: fertigkeit, exact: true }).click();
-    await eintrag.getByRole('button', { name: '1 Std', exact: true }).click();
+    const stunde = eintrag.getByRole('button', { name: '1 Std', exact: true });
+    if ((await stunde.getAttribute('aria-pressed')) !== 'true') {
+      await stunde.click();
+    }
+    await expect(stunde).toHaveAttribute('aria-pressed', 'true');
     const dauerZeile = eintrag.locator('[data-dauer-zeile]');
-    const eintragen = eintrag.getByRole('button', { name: 'Eintragen · +25 XP, plus Kette' });
+    const knopfText = `Eintragen +${await eintragVorschauZahl(page, 1, { gewichte: [], festeAnteile: true })} XP`;
+    const eintragen = eintrag.getByRole('button', { name: knopfText });
     await expect(eintragen).toBeVisible();
-    const dialogLage = await eintrag.evaluate((wurzel) => {
+    const dialogLage = await eintrag.evaluate((wurzel, text) => {
       const chip = [...wurzel.querySelectorAll('button')].find((knopf) => knopf.textContent?.includes('Nur Abzug'));
       const dauer = wurzel.querySelector('[data-dauer-zeile]');
-      const knopf = [...wurzel.querySelectorAll('button')].find((eintragKnopf) =>
-        eintragKnopf.textContent?.includes('Eintragen · +25 XP, plus Kette'),
-      );
+      const knopf = [...wurzel.querySelectorAll('button')].find((eintragKnopf) => eintragKnopf.textContent?.includes(text));
       return {
         chipUnten: chip?.getBoundingClientRect().bottom ?? 0,
         dauerOben: dauer?.getBoundingClientRect().top ?? 0,
         dauerUnten: dauer?.getBoundingClientRect().bottom ?? 0,
         knopfOben: knopf?.getBoundingClientRect().top ?? 0,
       };
-    });
+    }, knopfText);
     expect(dialogLage.dauerOben).toBeGreaterThanOrEqual(dialogLage.chipUnten - 1);
     expect(dialogLage.knopfOben).toBeGreaterThanOrEqual(dialogLage.dauerUnten - 1);
     await expect(dauerZeile).toBeVisible();

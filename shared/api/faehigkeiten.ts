@@ -1,5 +1,13 @@
+import { ICONS, type IconName } from '../spiel/begriffe.ts';
 import type { LevelInfo } from '../spiel/level.ts';
 import type { Belohnung } from './belohnung.ts';
+
+export function knotenSymbol(icon: string | null | undefined): IconName | null {
+  if (typeof icon !== 'string' || icon.length === 0) {
+    return null;
+  }
+  return (ICONS as readonly string[]).includes(icon) ? (icon as IconName) : null;
+}
 
 export interface SkillKnoten {
   id: number;
@@ -8,6 +16,7 @@ export interface SkillKnoten {
   beschreibung: string;
   freigeschaltetAm: string | null;
   xp: number;
+  icon: string | null;
   loeschbar: boolean;
 }
 
@@ -15,6 +24,7 @@ export interface SkillKnotenDaten {
   titel: string;
   beschreibung: string;
   elternId: number | null;
+  icon?: string | null;
 }
 
 export interface Faehigkeit {

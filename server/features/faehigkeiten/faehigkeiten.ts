@@ -1,4 +1,11 @@
-import type { Faehigkeit, FaehigkeitDaten, SkillErgebnis, SkillKnoten, SkillKnotenDaten } from '../../../shared/api/index.ts';
+import {
+  knotenSymbol,
+  type Faehigkeit,
+  type FaehigkeitDaten,
+  type SkillErgebnis,
+  type SkillKnoten,
+  type SkillKnotenDaten,
+} from '../../../shared/api/index.ts';
 import { dreyfusStufe } from '../../../shared/spiel/begriffe.ts';
 import { berechneLevel, LEVEL_KURVEN } from '../../../shared/spiel/level.ts';
 import { skillXp } from '../../../shared/spiel/xp.ts';
@@ -27,6 +34,7 @@ interface KnotenZeile {
   titel: string;
   beschreibung: string;
   freigeschaltetAm: string | null;
+  icon: string | null;
 }
 
 const FAEHIGKEIT_ABFRAGE = `
@@ -38,7 +46,7 @@ const FAEHIGKEIT_ABFRAGE = `
 
 const KNOTEN_ABFRAGE = `
   SELECT id, faehigkeit_id AS faehigkeitId, eltern_id AS elternId, titel, beschreibung,
-         freigeschaltet_am AS freigeschaltetAm
+         freigeschaltet_am AS freigeschaltetAm, icon
   FROM skill_knoten
 `;
 
@@ -69,6 +77,7 @@ function ladeKnotenJeFaehigkeit(faehigkeitId?: number): Map<number, SkillKnoten[
       beschreibung: zeile.beschreibung,
       freigeschaltetAm: zeile.freigeschaltetAm,
       xp: skillXp(tiefeVon(zeile, nachId)),
+      icon: knotenSymbol(zeile.icon),
       loeschbar: frei.has(zeile.id),
     });
     knoten.set(zeile.faehigkeitId, liste);
@@ -167,19 +176,27 @@ export function erstelleKnoten(faehigkeitId: number, daten: SkillKnotenDaten): F
     throw ungueltig('Der übergeordnete Skill gehört zu einer anderen Fähigkeit.');
   }
   ausfuehren(
-    'INSERT INTO skill_knoten (faehigkeit_id, eltern_id, titel, beschreibung) VALUES (?, ?, ?, ?)',
+    'INSERT INTO skill_knoten (faehigkeit_id, eltern_id, titel, beschreibung, icon) VALUES (?, ?, ?, ?, ?)',
     faehigkeitId,
     daten.elternId,
     daten.titel,
     daten.beschreibung,
+    knotenSymbol(daten.icon),
   );
   return ladeFaehigkeit(faehigkeitId);
 }
 
-export function aendereKnoten(id: number, aenderung: { titel?: string; beschreibung?: string }): Faehigkeit {
+export function aendereKnoten(
+  id: number,
+  aenderung: { titel?: string; beschreibung?: string; icon?: string | null },
+): Faehigkeit {
   pruefeFunktion('faehigkeiten');
   const knoten = ladeKnoten(id);
-  aktualisiere('skill_knoten', id, { titel: aenderung.titel, beschreibung: aenderung.beschreibung });
+  aktualisiere('skill_knoten', id, {
+    titel: aenderung.titel,
+    beschreibung: aenderung.beschreibung,
+    icon: aenderung.icon === undefined ? undefined : knotenSymbol(aenderung.icon),
+  });
   return ladeFaehigkeit(knoten.faehigkeitId);
 }
 

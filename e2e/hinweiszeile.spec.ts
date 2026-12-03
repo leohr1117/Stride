@@ -2,7 +2,7 @@ import { mkdirSync } from 'node:fs';
 import { DatabaseSync } from 'node:sqlite';
 import { expect, test, type Browser, type Page } from './uhr.ts';
 import { verweigereEchteDatenbank } from '../server/testpfad.ts';
-import { anmelden, ohneSeitlichenUeberlauf, warteAufAnmeldung } from './helfer.ts';
+import { anmelden, ohneSeitlichenUeberlauf, setzeEintragWieVorher, warteAufAnmeldung, warteVorbelegung } from './helfer.ts';
 import { TEST_PASSWORT, TEST_TEIL_WELT, TEST_URL } from './testdaten.ts';
 
 const HINWEIS = 'Wupo als App installieren';
@@ -177,8 +177,10 @@ async function eintraegeLegen(seite: Page): Promise<void> {
 }
 
 async function tragEin(seite: Page): Promise<void> {
+  const vorbelegung = warteVorbelegung(seite);
   await seite.getByRole('button', { name: 'Eintrag loggen' }).click();
   const dialog = seite.getByRole('dialog', { name: 'Was hast du getan?' });
+  await setzeEintragWieVorher(dialog, await vorbelegung, true);
   const knopf = dialog.getByRole('button', { name: /Eintragen/ });
   await expect(knopf).toBeEnabled();
   await knopf.click();

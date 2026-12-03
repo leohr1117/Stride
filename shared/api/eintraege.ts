@@ -110,6 +110,13 @@ export interface ChronikSeite {
   naechsterCursor: string | null;
 }
 
+/** Letzter echter Eintrag, der zur offenen Stelle passt. Abzüge zählen nicht. */
+export interface EintragVorbelegung {
+  vorlageId: number;
+  stunden: number | null;
+  faehigkeitId: number | null;
+}
+
 export interface EintragFilter {
   visionId?: number;
   organisationId?: number;

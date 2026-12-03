@@ -17,6 +17,29 @@ export interface Versionseintrag {
 
 export const VERSIONEN: readonly Versionseintrag[] = [
   {
+    version: '4.3.0',
+    seiten: 'Heute, Ziele, Profil, Chronik, Mehr',
+    abschnitte: [
+      {
+        titel: 'Hinzugefügt',
+        punkte: [
+          'Wupo hat ein neues Aussehen. Heute, Eintrag, Ziele, Profil, Verlauf und Mehr sind neu gestaltet.',
+          'Der Verlauf zeigt einen Wochenvergleich.',
+          'Serien, Meilensteine und sinkende Level haben ruhige Effekte. Die Stärke der Effekte lässt sich einstellen, und die Einstellung für reduzierte Bewegung wird beachtet.',
+          'Beim nächsten Eintrag sind Tätigkeit und Dauer schon wie beim letzten Mal ausgefüllt.',
+          'Ein Fähigkeitsknoten kann ein eigenes Symbol haben.',
+          'Visionen und Organisationen lassen sich einklappen.',
+        ],
+      },
+      {
+        titel: 'Verbessert',
+        punkte: [
+          'Der Ring einer Vision füllt sich nach abgeschlossenen Projekten und erreichten Meilensteinen.',
+        ],
+      },
+    ],
+  },
+  {
     version: '4.2.7',
     seiten: 'Kontakt',
     abschnitte: [

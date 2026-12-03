@@ -7,7 +7,7 @@ import { GRENZEN } from '../../../../shared/spiel/begriffe.ts';
 import { standardEbenen } from '../../../../shared/spiel/ebenen.ts';
 import { taetigkeitPasst, taetigkeitenFuerProjekt } from '../../../../shared/spiel/taetigkeit.ts';
 import { istAn } from '../../../../shared/spiel/sichtbarkeit.ts';
-import { basisXp, MEILENSTEIN_INFO } from '../../../../shared/spiel/xp.ts';
+import { aktiveGewichte, MEILENSTEIN_INFO, vorschauBetrag, vorschauKettenlaengeAm } from '../../../../shared/spiel/xp.ts';
 import { api, SCHLUESSEL } from '../../api/index.ts';
 import { merkeAngebotFaellig } from '../uebersicht/angebotStand.ts';
 import { merkeBewertungFaellig } from '../uebersicht/bewertungStand.ts';
@@ -20,6 +20,7 @@ import { NeueTaetigkeit } from '../taetigkeiten/TaetigkeitFormular.tsx';
 import { Chip, EINGABE_STIL, Feld, Fehlermeldung, Formular as FormularKasten, InfoHinweis, Knopf, SchalterBahn, Segmentauswahl } from '../../ui/index.ts';
 import { dauerAnfang, dauerPruefung, type DauerStand } from '../dauerFeld.ts';
 import { DauerWahl } from './DauerWahl.tsx';
+import { anfangsstand } from './vorbelegung.ts';
 
 export interface EintragVorgabe {
   projektId?: number;
@@ -78,10 +79,7 @@ function DatumZeile({ wert, heute, onAendern }: { wert: string; heute: string; o
 
 function eintragAktion(nachtragen: boolean, xp: string, meilenstein: boolean): string {
   const aktion = tx(nachtragen ? 'Nachtragen' : 'Eintragen');
-  if (nachtragen) {
-    return tx(meilenstein ? '{aktion} · +{xp} XP + Meilenstein' : '{aktion} · +{xp} XP', { aktion, xp });
-  }
-  return tx(meilenstein ? '{aktion} · +{xp} XP, plus Kette + Meilenstein' : '{aktion} · +{xp} XP, plus Kette', { aktion, xp });
+  return tx(meilenstein ? '{aktion} +{xp} XP + Meilenstein' : '{aktion} +{xp} XP', { aktion, xp });
 }
 
 function leeresFormular(): Formular {
@@ -159,7 +157,17 @@ export function EintragDialog({
     queryFn: api.vorlagen,
     enabled: offen,
   });
-  const { data: faehigkeiten = [] } = useQuery({
+  const { data: kette } = useQuery({
+    queryKey: SCHLUESSEL.ketteHeute,
+    queryFn: api.ketteHeute,
+    enabled: offen,
+  });
+  const { data: uebersicht } = useQuery({
+    queryKey: SCHLUESSEL.uebersicht,
+    queryFn: api.uebersicht,
+    enabled: offen,
+  });
+  const { data: faehigkeiten = [], isPending: faehigkeitenLaden } = useQuery({
     queryKey: SCHLUESSEL.faehigkeiten,
     queryFn: api.faehigkeiten,
     enabled: offen,
@@ -170,6 +178,12 @@ export function EintragDialog({
     queryFn: api.laufendes,
     enabled: vorhabenNoetig,
   });
+  const offeneZiele = [...(laufendes?.bosse ?? []), ...(laufendes?.vorhaben ?? [])];
+  const startVorhaben = ebenen.vorhaben ? offeneZiele.find((eintrag) => eintrag.id === vorgabe.vorhabenId) : undefined;
+  const startProjekt = ebenen.projekte ? projekte.find((eintrag) => eintrag.id === vorgabe.projektId) : undefined;
+  const projektFuerLetztes = ebenen.projekte ? (startVorhaben?.projektId ?? startProjekt?.id ?? null) : null;
+  const datenBereit =
+    offen && !einstellungenLaden && !projekteLaden && !vorlagenLaden && (!vorhabenNoetig || !laufendPending);
 
   const [formular, setFormular] = useState<Formular>(leeresFormular);
   const [neuesVorhaben, setNeuesVorhaben] = useState('');
@@ -177,11 +191,10 @@ export function EintragDialog({
   const [taetigkeitFehler, setTaetigkeitFehler] = useState<string | null>(null);
   const [dauerErzwungen, setDauerErzwungen] = useState(false);
   const [mehrOffen, setMehrOffen] = useState(false);
+  const [hinweisLetztes, setHinweisLetztes] = useState(false);
   const chipReihe = useRef<HTMLDivElement>(null);
   const dauerEingabe = useRef<HTMLInputElement>(null);
   const initialisiert = useRef(false);
-
-  const offeneZiele = [...(laufendes?.bosse ?? []), ...(laufendes?.vorhaben ?? [])];
 
   useEffect(() => {
     if (!offen) {
@@ -190,49 +203,87 @@ export function EintragDialog({
       setTaetigkeitFehler(null);
       setDauerErzwungen(false);
       setMehrOffen(false);
+      setHinweisLetztes(false);
       return;
     }
-    if (initialisiert.current || einstellungenLaden || projekteLaden || vorlagenLaden) {
+    if (initialisiert.current || !datenBereit) {
       return;
     }
-    if (vorhabenNoetig && laufendPending) {
+    if (funktionen.faehigkeiten && faehigkeitenLaden) {
       return;
     }
+    let abbruch = false;
+    let angewandt = false;
     initialisiert.current = true;
-    const basis = leeresFormular();
-    const liste = [...(laufendes?.bosse ?? []), ...(laufendes?.vorhaben ?? [])];
-    const vorhaben = ebenen.vorhaben ? liste.find((eintrag) => eintrag.id === vorgabe.vorhabenId) : undefined;
-    const projekt = ebenen.projekte ? projekte.find((eintrag) => eintrag.id === vorgabe.projektId) : undefined;
-    const faehigkeitId = funktionen.faehigkeiten && vorgabe.faehigkeitId ? vorgabe.faehigkeitId : null;
-    const startDauer = dauerAnfang(vorgabe.stunden ?? null);
-    const startProjektId = ebenen.projekte ? (vorhaben?.projektId ?? projekt?.id ?? null) : null;
-    const standardId =
-      startProjektId != null ? (projekte.find((eintrag) => eintrag.id === startProjektId)?.vorlageId ?? null) : null;
-    setFormular({
-      ...basis,
-      projektId: startProjektId,
-      vorhabenId: vorhaben?.id ?? null,
-      vorlageId: vorlageFuerProjekt(vorlagen, standardId, startProjektId),
-      faehigkeitId,
-      stunden: startDauer.stunden,
-      dauerText: startDauer.text,
-      dauerEigene: startDauer.eigene,
-    });
-    setNeuesVorhaben('');
+    const projektId = projektFuerLetztes;
+    const vorhabenId = startVorhaben?.id ?? null;
+    const standardId = projektId != null ? (projekte.find((eintrag) => eintrag.id === projektId)?.vorlageId ?? null) : null;
+    const eingabe = {
+      standardVorlageId: vorlageFuerProjekt(vorlagen, standardId, projektId),
+      vorlagen,
+      projektId,
+      stundenVorgabe: vorgabe.stunden,
+      faehigkeitVorgabe: funktionen.faehigkeiten && vorgabe.faehigkeitId ? vorgabe.faehigkeitId : null,
+      faehigkeitenAn: funktionen.faehigkeiten,
+      aktiveFaehigkeiten: faehigkeiten.filter((eintrag) => !eintrag.archiviert).map((eintrag) => eintrag.id),
+    };
+    const uebernehmen = (letzte: Awaited<ReturnType<typeof api.eintragVorbelegung>>) => {
+      if (abbruch) {
+        return;
+      }
+      angewandt = true;
+      const stand = anfangsstand({ ...eingabe, vorbelegung: letzte });
+      const startDauer = dauerAnfang(stand.stunden);
+      setFormular({
+        ...leeresFormular(),
+        projektId,
+        vorhabenId,
+        vorlageId: stand.vorlageId,
+        faehigkeitId: stand.faehigkeitId,
+        stunden: startDauer.stunden,
+        dauerText: startDauer.text,
+        dauerEigene: startDauer.eigene,
+      });
+      setHinweisLetztes(stand.hinweis);
+      setNeuesVorhaben('');
+    };
+    void api.eintragVorbelegung(projektId).then(uebernehmen, () => uebernehmen(null));
+    return () => {
+      abbruch = true;
+      if (!angewandt) {
+        initialisiert.current = false;
+      }
+    };
   }, [
     offen,
-    einstellungenLaden,
-    projekteLaden,
-    vorlagenLaden,
-    vorhabenNoetig,
-    laufendPending,
+    datenBereit,
+    projektFuerLetztes,
+    startVorhaben,
+    faehigkeitenLaden,
+    faehigkeiten,
     projekte,
     vorlagen,
-    laufendes,
-    ebenen,
     vorgabe,
     funktionen.faehigkeiten,
   ]);
+
+  useEffect(() => {
+    if (!offen || !hinweisLetztes) {
+      return;
+    }
+    const reihe = chipReihe.current;
+    const gedrueckt = reihe?.querySelector<HTMLElement>('[aria-pressed="true"]');
+    if (!reihe || !gedrueckt) {
+      return;
+    }
+    const rahmen = reihe.getBoundingClientRect();
+    const kasten = gedrueckt.getBoundingClientRect();
+    if (kasten.left < rahmen.left) {
+      reihe.scrollLeft -= rahmen.left - kasten.left;
+    } else if (kasten.right > rahmen.right) {
+      reihe.scrollLeft += kasten.right - rahmen.right;
+    }
+  }, [offen, hinweisLetztes, formular.vorlageId]);
 
   const eintragen = useMutation({
     mutationFn: (daten: EintragDaten) => api.erstelleEintrag(daten),
@@ -301,10 +352,18 @@ export function EintragDialog({
     eigene: formular.dauerEigene,
   });
   const dauerJetzt = dauerPruefung(dauerStand(), dauerErzwungen);
-  const knopfXp = zahl(basisXp(dauerJetzt.stunden));
+  const tag = formular.datum || heute;
+  const aktiveTage = (uebersicht?.heatmap ?? []).filter((eintrag) => eintrag.xp > 0).map((eintrag) => eintrag.datum);
+  const laenge = kette ? vorschauKettenlaengeAm(tag, heute, kette, aktiveTage, funktionen.streak) : 0;
+  const lage = { kettenLaenge: laenge, erschoepfung: uebersicht?.erschoepfungen ?? [] };
+  const gewichte = vorlage
+    ? aktiveGewichte(vorlage.gewichte, [...(uebersicht?.attribute ?? []), ...(uebersicht?.status ?? [])], funktionen)
+    : [];
+  const knopfXp = zahl(vorschauBetrag(dauerJetzt.stunden, gewichte, vorlage?.festeAnteile ?? false, lage));
 
   const setzeDauer = (naechstes: DauerStand) => {
     setDauerErzwungen(false);
+    setHinweisLetztes(false);
     aendern({ stunden: naechstes.stunden, dauerText: naechstes.text, dauerEigene: naechstes.eigene });
   };
 
@@ -352,7 +411,14 @@ export function EintragDialog({
     <Dialog offen={offen} titel={tx("Was hast du getan?")} onSchliessen={onSchliessen}>
       <FormularKasten onAbsenden={absenden} abstand="space-y-4" className="min-w-0">
         <div data-gruppe="taetigkeit" data-feld-fehler={taetigkeitFehler ? '' : undefined}>
-          <p className={GRUPPE}>{tx("Tätigkeit")}</p>
+          <div className="mb-2 flex min-w-0 items-baseline gap-2">
+            <p className="shrink-0 text-[13px] leading-[18px] font-semibold text-leise">{tx("Tätigkeit")}</p>
+            {hinweisLetztes ? (
+              <p className="min-w-0 truncate text-[13px] leading-[18px] text-leise" data-eintrag-zuletzt="">
+                {tx('Wie beim letzten Mal')}
+              </p>
+            ) : null}
+          </div>
           <div ref={chipReihe} className={`${CHIP_ZEILE} eintrag-chips`}>
             {aktiveVorlagen.map((eintrag) => (
               <Chip
@@ -361,6 +427,9 @@ export function EintragDialog({
                 name={eintrag.name}
                 onClick={() => {
                   setTaetigkeitFehler(null);
+                  if (eintrag.id !== formular.vorlageId) {
+                    setHinweisLetztes(false);
+                  }
                   aendern({ vorlageId: eintrag.id });
                 }}
               >
@@ -405,11 +474,15 @@ export function EintragDialog({
                     aktiv={formular.vorhabenId === null && ausstehenderTitel === ''}
                     onClick={() => {
                       setNeuesVorhaben('');
+                      const naechsteVorlage = vorlageFuerProjekt(vorlagen, formular.vorlageId, geerbteProjektId);
+                      if (naechsteVorlage !== formular.vorlageId) {
+                        setHinweisLetztes(false);
+                      }
                       aendern({
                         vorhabenId: null,
                         projektId: geerbteProjektId,
                         ergebnis: 'dran',
-                        vorlageId: vorlageFuerProjekt(vorlagen, formular.vorlageId, geerbteProjektId),
+                        vorlageId: naechsteVorlage,
                       });
                     }}
                   >
@@ -423,11 +496,15 @@ export function EintragDialog({
                       onClick={() => {
                         setNeuesVorhaben('');
                         const naechstesProjekt = ebenen.projekte ? eintrag.projektId : null;
+                        const naechsteVorlage = vorlageFuerProjekt(vorlagen, formular.vorlageId, naechstesProjekt);
+                        if (naechsteVorlage !== formular.vorlageId) {
+                          setHinweisLetztes(false);
+                        }
                         aendern({
                           vorhabenId: eintrag.id,
                           projektId: naechstesProjekt,
                           ergebnis: 'dran',
-                          vorlageId: vorlageFuerProjekt(vorlagen, formular.vorlageId, naechstesProjekt),
+                          vorlageId: naechsteVorlage,
                         });
                       }}
                     >
@@ -451,11 +528,15 @@ export function EintragDialog({
                       onChange={(ereignis) => {
                         setNeuesVorhaben(ereignis.target.value);
                         if (ereignis.target.value.trim() !== '') {
+                          const naechsteVorlage = vorlageFuerProjekt(vorlagen, formular.vorlageId, geerbteProjektId);
+                          if (naechsteVorlage !== formular.vorlageId) {
+                            setHinweisLetztes(false);
+                          }
                           aendern({
                             vorhabenId: null,
                             projektId: geerbteProjektId,
                             ergebnis: 'dran',
-                            vorlageId: vorlageFuerProjekt(vorlagen, formular.vorlageId, geerbteProjektId),
+                            vorlageId: naechsteVorlage,
                           });
                         }
                       }}
@@ -587,6 +668,7 @@ export function EintragDialog({
       onSchliessen={() => setNeueTaetigkeit(false)}
       onAngelegt={(angelegt) => {
         setTaetigkeitFehler(null);
+        setHinweisLetztes(false);
         aendern({ vorlageId: angelegt.id });
       }}
     />

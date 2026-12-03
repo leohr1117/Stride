@@ -5,11 +5,12 @@ import { Award, ChevronUp, CircleCheck, Swords, Trophy, X } from 'lucide-react';
 import { createContext, useCallback, useContext, useEffect, useRef, useState, type ReactNode, type Ref } from 'react';
 import { createPortal } from 'react-dom';
 import type { Belohnung, LevelAufstieg } from '../../../shared/api/index.ts';
-import { groesstesFeierZiel, type EffektGroesse } from '../../../shared/spiel/effekte.ts';
+import { groesstesFeierZiel, projektAbschlussGroesse, type EffektGroesse } from '../../../shared/spiel/effekte.ts';
 import { istAn, type Sichtbarkeit } from '../../../shared/spiel/sichtbarkeit.ts';
 import { api, SCHLUESSEL } from '../api/index.ts';
-import { useEffektWahl } from '../features/darstellung/effektLauf.ts';
+import { useEffektStufe, useEffektWahl } from '../features/darstellung/effektLauf.ts';
 import { feierGroesseAus, setzeFeierGroesse } from './feierLage.ts';
+import { ProjektAbschlussSzene } from './ProjektAbschlussSzene.tsx';
 import { mitVorzeichen, multiplikatorText, zahl } from '../format.ts';
 import { spieleLevelSound, spieleXpSound } from '../sound.ts';
 import { Knopf } from '../ui/index.ts';
@@ -87,18 +88,24 @@ export function BelohnungProvider({ children }: { children: ReactNode }) {
   const [meldungen, setMeldungen] = useState<Meldung[]>([]);
   const [aufstiege, setAufstiege] = useState<LevelAufstieg[] | null>(null);
   const [aufstiegKommt, setAufstiegKommt] = useState(false);
+  const [abschluss, setAbschluss] = useState<Belohnung | null>(null);
   const naechsteId = useRef(0);
   const timer = useRef<number[]>([]);
+  const abschlussHalt = useRef<{ id: number; dauer: number } | null>(null);
   const soundAn = einstellungen?.sound ?? true;
   const hatAufstieg = aufstiegKommt || (aufstiege !== null && aufstiege.length > 0);
+  const hatAbschluss = abschluss !== null;
   const gewinner = groesstesFeierZiel(
     meldungen.map((meldung) => meldungGroesse(meldung.belohnung)),
     aufstiege !== null && aufstiege.length > 0,
+    hatAbschluss,
   );
   const federn = stufe === 'voll';
+  const szeneBewegt = useEffektStufe() === 'voll' && gewinner === 'abschluss';
   const feierGroesse = feierGroesseAus([
     ...meldungen.map((meldung) => meldungGroesse(meldung.belohnung)),
     ...(hatAufstieg ? (['gross'] as const) : []),
+    ...(hatAbschluss ? [projektAbschlussGroesse()] : []),
   ]);
 
   useEffect(() => {
@@ -128,7 +135,12 @@ export function BelohnungProvider({ children }: { children: ReactNode }) {
       const id = naechsteId.current++;
       const dauer = MELDUNG_BASIS_MS + sichtbar.boni.length * MELDUNG_PRO_BONUS_MS;
       setMeldungen((aktuelle) => [...aktuelle, { id, belohnung: sichtbar }]);
-      planen(() => entferne(id), dauer);
+      if (istProjektAbschluss(sichtbar)) {
+        setAbschluss(sichtbar);
+        abschlussHalt.current = { id, dauer };
+      } else {
+        planen(() => entferne(id), dauer);
+      }
       if (soundAn) {
         spieleXpSound(sichtbar.meilenstein || sichtbar.erfolge.length > 0 || istProjektAbschluss(sichtbar));
       }
@@ -149,13 +161,29 @@ export function BelohnungProvider({ children }: { children: ReactNode }) {
   return (
     <BelohnungKontext.Provider value={feiern}>
       {children}
-      <XpMeldungen meldungen={meldungen} bewegt={federn && gewinner === 'meldung'} onEntfernen={entferne} />
+      <XpMeldungen
+        meldungen={hatAbschluss ? meldungen.filter((meldung) => !istProjektAbschluss(meldung.belohnung)) : meldungen}
+        bewegt={federn && gewinner === 'meldung'}
+        onEntfernen={entferne}
+      />
       <LevelAufstiegAnzeige
-        aufstiege={aufstiege}
+        aufstiege={hatAbschluss ? null : aufstiege}
         bewegt={federn && gewinner === 'aufstieg'}
         onSchliessen={() => {
           setAufstiege(null);
           setAufstiegKommt(false);
+        }}
+      />
+      <ProjektAbschlussSzene
+        belohnung={abschluss}
+        bewegt={szeneBewegt}
+        onSchliessen={() => {
+          const halt = abschlussHalt.current;
+          abschlussHalt.current = null;
+          setAbschluss(null);
+          if (halt) {
+            planen(() => entferne(halt.id), halt.dauer);
+          }
         }}
       />
     </BelohnungKontext.Provider>

@@ -67,6 +67,7 @@ interface ProjektZeile extends KontextZeile {
   aktiv: number;
   xp: number;
   anzahlEintraege: number;
+  meilensteine: number;
   ersterEintrag: string | null;
   stunden: number;
   offeneVorhaben: number;
@@ -113,7 +114,8 @@ const PROJEKT_ABFRAGE = `
          ${KONTEXT_SPALTEN},
          COALESCE(x.xp, 0) AS xp, COALESCE(e.anzahl, 0) AS anzahlEintraege, e.letzter AS letzterEintrag,
          e.erster AS ersterEintrag, COALESCE(e.stunden, 0) AS stunden,
-         COALESCE(vh.offen, 0) AS offeneVorhaben
+         COALESCE(vh.offen, 0) AS offeneVorhaben,
+         COALESCE((SELECT COUNT(*) FROM eintraege em WHERE em.meilenstein = 1 AND em.projekt_id = p.id), 0) AS meilensteine
   FROM projekte p
   ${KONTEXT_JOINS}
   LEFT JOIN (SELECT projekt_id, SUM(xp) AS xp FROM projekt_xp GROUP BY projekt_id) x ON x.projekt_id = p.id
@@ -204,6 +206,7 @@ function zuProjekt(zeile: ProjektZeile, aktiveTage: Map<number, string[]>, heute
     level,
     kette: kettenStand(aktiveTage.get(zeile.id) ?? [], heute),
     anzahlEintraege: zeile.anzahlEintraege,
+    meilensteine: zeile.meilensteine,
     offeneVorhaben: zeile.offeneVorhaben,
     ausruestungBonus: boni.get(zeile.id) ?? 0,
     geschafftAm: zeile.geschafftAm,

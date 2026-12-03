@@ -589,6 +589,7 @@ test('Balken, besiegte Bosse und Titel-Dialog', async ({ page }, testInfo) => {
         await expect(normal.first().locator('.balken')).not.toHaveClass(/text-gefahr|bg-gefahr|border-gefahr/);
       }
       await zeile.scrollIntoViewIfNeeded();
+      await page.evaluate(() => window.scrollTo(0, 0));
       await page.screenshot({ path: `tmp-test/balken-boss-dialog/${testInfo.project.name}-koennen-stufe.png` });
       const oeffnen = zeile.locator('[data-zeile] > button');
       const name = await oeffnen.getAttribute('aria-label');

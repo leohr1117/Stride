@@ -1,6 +1,106 @@
 import { expect, test, type Page } from './uhr.ts';
 import { anmelden, ohneSeitlichenUeberlauf } from './helfer.ts';
 
+interface ZielProjekt {
+  id: number;
+  name: string;
+  archiviert: boolean;
+  kette: { laenge: number };
+}
+
+interface ZielVorhaben {
+  id: number;
+  projektId: number | null;
+  titel: string;
+  status: string;
+  erstelltAm: string;
+  letzteAktivitaet?: string;
+}
+
+function spaeter(kandidat: ZielVorhaben, bisher: ZielVorhaben): boolean {
+  const zeit = kandidat.letzteAktivitaet ?? kandidat.erstelltAm;
+  const alt = bisher.letzteAktivitaet ?? bisher.erstelltAm;
+  if (zeit !== alt) {
+    return zeit > alt;
+  }
+  return kandidat.id > bisher.id;
+}
+
+function naechsterTitel(vorhaben: ZielVorhaben[], projektId: number): string | null {
+  let beste: ZielVorhaben | null = null;
+  for (const eintrag of vorhaben) {
+    if (eintrag.projektId !== projektId || eintrag.status !== 'offen' || eintrag.titel.trim() === '') {
+      continue;
+    }
+    if (!beste || spaeter(eintrag, beste)) {
+      beste = eintrag;
+    }
+  }
+  return beste?.titel ?? null;
+}
+
+async function pruefeNaechsteSchritte(seite: Page): Promise<void> {
+  const antwort = await seite.request.get('/api/ziele');
+  expect(antwort.ok()).toBe(true);
+  const bestand = (await antwort.json()) as { projekte: ZielProjekt[]; vorhaben: ZielVorhaben[] };
+  const sichtbar = bestand.projekte.filter((projekt) => !projekt.archiviert);
+  expect(sichtbar.some((projekt) => naechsterTitel(bestand.vorhaben, projekt.id) !== null)).toBe(true);
+  for (const projekt of sichtbar) {
+    const zeile = seite.locator('main [data-zeile]').filter({ has: seite.locator(`a[href="/projekte/${projekt.id}"]`) });
+    await expect(zeile).toHaveCount(1);
+    await expect(zeile.locator('.zeile-titel')).toHaveText(projekt.name);
+    await expect(zeile.locator('[data-zeile-wert]')).toHaveText(/^Lvl \d+$/);
+    await expect(zeile).not.toContainText('Vorhaben offen');
+    await expect(zeile).not.toContainText(/\d+\s+Einträge/);
+    const titel = naechsterTitel(bestand.vorhaben, projekt.id);
+    const schritt = zeile.locator('[data-naechster-schritt]');
+    const kette = zeile.locator('.zeile-neben');
+    const mitKette = projekt.kette.laenge >= 2;
+    if (titel) {
+      const text = `Als Nächstes, ${titel}`;
+      await expect(schritt).toHaveCount(1);
+      await expect(schritt).toHaveText(text);
+      await expect(zeile).toHaveAttribute('data-zeilen', '2');
+      const nameKasten = await zeile.locator('.zeile-titel').boundingBox();
+      const schrittKasten = await schritt.boundingBox();
+      expect(nameKasten && schrittKasten).toBeTruthy();
+      if (nameKasten && schrittKasten) {
+        expect(schrittKasten.y).toBeGreaterThan(nameKasten.y + nameKasten.height - 4);
+        expect(Math.abs(schrittKasten.x - nameKasten.x)).toBeLessThanOrEqual(2);
+      }
+      const leise = await schritt.evaluate((element) => {
+        const probe = document.createElement('span');
+        probe.style.color = 'var(--leise)';
+        element.append(probe);
+        const soll = getComputedStyle(probe).color;
+        probe.remove();
+        return { farbe: getComputedStyle(element).color, soll };
+      });
+      expect(leise.farbe).toBe(leise.soll);
+    } else {
+      await expect(schritt).toHaveCount(0);
+      await expect(zeile).toHaveAttribute('data-zeilen', mitKette ? '2' : '1');
+    }
+    if (mitKette) {
+      await expect(kette).toHaveCount(1);
+      await expect(kette).toHaveText(/^\d[\d.]* Tage(?: · angeknackst)?$/);
+      await expect(kette.locator('[data-naechster-schritt]')).toHaveCount(0);
+      if (titel) {
+        const schrittKasten = await schritt.boundingBox();
+        const ketteKasten = await kette.boundingBox();
+        expect(schrittKasten && ketteKasten).toBeTruthy();
+        if (schrittKasten && ketteKasten) {
+          expect(ketteKasten.y - schrittKasten.y).toBeGreaterThan(8);
+        }
+      }
+    } else {
+      await expect(kette).toHaveCount(0);
+    }
+    const kasten = await zeile.boundingBox();
+    expect(Math.round(kasten?.height ?? 0)).toBe(titel || mitKette ? 64 : 48);
+  }
+}
+
 test.beforeEach(async ({ page }) => {
   await anmelden(page);
 });
@@ -109,6 +209,7 @@ test('Ziele, Laufend und Projekt folgen der Liste', async ({ page }, testInfo) =
   await expect(page.getByRole('menuitem', { name: 'Bearbeiten', exact: true })).toBeVisible();
   await page.keyboard.press('Escape');
   await page.keyboard.press('Escape');
+  await pruefeNaechsteSchritte(page);
   await ohneSeitlichenUeberlauf(page);
   await bild('ziele');
 

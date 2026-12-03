@@ -2,7 +2,7 @@ import fs from 'node:fs';
 import { expect, test, type Page } from './uhr.ts';
 import { ERLAUBTE_PAUSENTAGE } from '../shared/spiel/kette.ts';
 import { RUECKKEHR, SCHUTZ } from '../shared/spiel/schutz.ts';
-import { anmelden, ohneSeitlichenUeberlauf, warteAufAnmeldung } from './helfer.ts';
+import { anmelden, ohneSeitlichenUeberlauf, setzeEintragWieVorher, warteAufAnmeldung, warteVorbelegung } from './helfer.ts';
 import { TEST_PASSWORT } from './testdaten.ts';
 
 async function passwort(): Promise<string> {
@@ -106,8 +106,10 @@ async function eintraegeLegen(seite: Page, anzahl: number): Promise<void> {
 }
 
 async function tragEin(seite: Page): Promise<void> {
+  const vorbelegung = warteVorbelegung(seite);
   await seite.getByRole('button', { name: 'Eintrag loggen' }).click();
   const dialog = seite.getByRole('dialog', { name: 'Was hast du getan?' });
+  await setzeEintragWieVorher(dialog, await vorbelegung, true);
   const knopf = dialog.getByRole('button', { name: /Eintragen/ });
   await expect(knopf).toBeEnabled();
   await knopf.click();

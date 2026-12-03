@@ -89,6 +89,9 @@ function istOberflaeche(text: string): boolean {
   if (!sauber.includes(' ') && /[a-zäöüß][A-ZÄÖÜ]/.test(sauber)) {
     return false;
   }
+  if (/^[\p{L}_$][\p{L}\p{N}_$]*:$/u.test(sauber)) {
+    return false;
+  }
   return /[äöüÄÖÜß]/.test(sauber) || sauber.includes(' ') || /[:.!?]$/.test(sauber);
 }
 

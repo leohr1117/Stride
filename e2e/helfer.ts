@@ -1,4 +1,9 @@
-import { expect, type Locator, type Page } from '@playwright/test';
+import { expect, type Locator, type Page, type Response } from '@playwright/test';
+import type { Einstellungen } from '../shared/api/einstellungen.ts';
+import type { KetteHeute } from '../shared/api/kette.ts';
+import type { Vorlage } from '../shared/api/taetigkeiten.ts';
+import type { Uebersicht } from '../shared/api/uebersicht.ts';
+import { aktiveGewichte, vorschauBetrag, vorschauKettenlaengeAm, type Gewicht } from '../shared/spiel/xp.ts';
 import { TEST_PASSWORT } from './testdaten.ts';
 import { testJetzt } from './uhr.ts';
 
@@ -71,6 +76,58 @@ export async function heuteDerWelt(seite: Page): Promise<string> {
   }).format(testJetzt());
 }
 
+export type EintragVorschauVorlage = 'standard' | string | { gewichte: readonly Gewicht[]; festeAnteile: boolean };
+
+/** Dieselbe Zahl wie der Eintragen-Knopf für heute: Kette, Erschöpfung, Gewichte. */
+export async function eintragVorschauZahl(
+  seite: Page,
+  stunden: number | null,
+  vorlage: EintragVorschauVorlage = 'standard',
+): Promise<number> {
+  const [ketteAntwort, uebersichtAntwort, einstellungenAntwort] = await Promise.all([
+    seite.request.get('/api/kette/heute'),
+    seite.request.get('/api/uebersicht'),
+    seite.request.get('/api/einstellungen'),
+  ]);
+  expect(ketteAntwort.ok()).toBe(true);
+  expect(uebersichtAntwort.ok()).toBe(true);
+  expect(einstellungenAntwort.ok()).toBe(true);
+  const kette = (await ketteAntwort.json()) as KetteHeute;
+  const uebersicht = (await uebersichtAntwort.json()) as Uebersicht;
+  const einstellungen = (await einstellungenAntwort.json()) as Einstellungen;
+  const heute = await seite.evaluate(() => {
+    const zeitpunkt = new Date();
+    const jahr = zeitpunkt.getFullYear();
+    const monat = String(zeitpunkt.getMonth() + 1).padStart(2, '0');
+    const tag = String(zeitpunkt.getDate()).padStart(2, '0');
+    return `${jahr}-${monat}-${tag}`;
+  });
+  const aktiveTage = uebersicht.heatmap.filter((eintrag) => eintrag.xp > 0).map((eintrag) => eintrag.datum);
+  const laenge = vorschauKettenlaengeAm(heute, heute, kette, aktiveTage, einstellungen.funktionen.streak);
+  const lage = { kettenLaenge: laenge, erschoepfung: uebersicht.erschoepfungen };
+  const attribute = [...uebersicht.attribute, ...uebersicht.status];
+  let gewichte: Gewicht[] = [];
+  let fest = false;
+  if (typeof vorlage === 'object') {
+    fest = vorlage.festeAnteile;
+    gewichte = aktiveGewichte([...vorlage.gewichte], attribute, einstellungen.funktionen);
+  } else {
+    const vorlagenAntwort = await seite.request.get('/api/vorlagen');
+    expect(vorlagenAntwort.ok()).toBe(true);
+    const vorlagen = (await vorlagenAntwort.json()) as Vorlage[];
+    const gewaehlt =
+      vorlage === 'standard'
+        ? vorlagen.find((eintrag) => !eintrag.archiviert && eintrag.projektId === null)
+        : vorlagen.find((eintrag) => eintrag.name === vorlage);
+    expect(gewaehlt).toBeTruthy();
+    if (gewaehlt) {
+      fest = gewaehlt.festeAnteile;
+      gewichte = aktiveGewichte(gewaehlt.gewichte, attribute, einstellungen.funktionen);
+    }
+  }
+  return vorschauBetrag(stunden, gewichte, fest, lage);
+}
+
 export async function auswahlZeilen(
   gruppe: Locator,
   rolle: 'radio' | 'checkbox',
@@ -125,5 +182,63 @@ export async function auswahlZeilen(
       expect(masse.zeichen).toBeNull();
       expect(masse.gewicht).toBeLessThan(600);
     }
+  }
+}
+
+/** Hört auf die Vorbelegung. Vor dem Öffnen des Eintrag-Dialogs aufrufen. */
+export function warteVorbelegung(seite: Page): Promise<Response> {
+  return seite.waitForResponse(
+    (antwort) =>
+      antwort.url().includes('/eintraege/zuletzt') && antwort.request().method() === 'GET' && antwort.ok(),
+  );
+}
+
+/**
+ * Nach der Vorbelegung den früheren Stand: erste Tätigkeit, keine Dauer,
+ * keine Fähigkeit, kein Meilenstein. Ohne erste Tätigkeit bleibt die gewählte.
+ */
+export async function setzeEintragWieVorher(
+  dialog: Locator,
+  vorbelegung: Response,
+  ersteTaetigkeit: boolean,
+): Promise<void> {
+  await expect(dialog).toBeVisible();
+  const daten = (await vorbelegung.json()) as { eintrag: unknown };
+  if (daten.eintrag) {
+    await expect(dialog.locator('[data-eintrag-zuletzt]')).toBeVisible();
+  }
+  if (ersteTaetigkeit) {
+    const chips = dialog.locator('.eintrag-chips').getByRole('button');
+    const anzahl = await chips.count();
+    let gewaehlt = false;
+    for (let index = 0; index < anzahl; index += 1) {
+      const name = (await chips.nth(index).innerText()).trim();
+      if (name.startsWith('+')) {
+        continue;
+      }
+      if ((await chips.nth(index).getAttribute('aria-pressed')) !== 'true') {
+        await chips.nth(index).click();
+      }
+      gewaehlt = true;
+      break;
+    }
+    expect(gewaehlt).toBe(true);
+  }
+  const dauer = dialog.locator('[data-dauer-zeile]').getByRole('button', { pressed: true });
+  if ((await dauer.count()) > 0) {
+    await dauer.click();
+  }
+  await expect(dialog.locator('[data-dauer-zeile]').getByRole('button', { pressed: true })).toHaveCount(0);
+  const mehr = dialog.getByRole('button', { name: 'Mehr', exact: true });
+  if ((await mehr.getAttribute('aria-expanded')) !== 'true') {
+    await mehr.click();
+  }
+  const keine = dialog.locator('[data-gruppe="faehigkeit"]').getByRole('button', { name: 'Keine', exact: true });
+  if ((await keine.count()) > 0 && (await keine.getAttribute('aria-pressed')) !== 'true') {
+    await keine.click();
+  }
+  const meilenstein = dialog.getByRole('switch', { name: 'Meilenstein' });
+  if ((await meilenstein.count()) > 0 && (await meilenstein.getAttribute('aria-checked')) === 'true') {
+    await meilenstein.click();
   }
 }

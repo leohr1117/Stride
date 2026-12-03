@@ -87,6 +87,8 @@ export interface Projekt {
   level: LevelInfo;
   kette: KettenStand;
   anzahlEintraege: number;
+  /** Einträge mit Meilenstein an diesem Projekt. */
+  meilensteine: number;
   offeneVorhaben: number;
   ausruestungBonus: number;
   geschafftAm: string | null;

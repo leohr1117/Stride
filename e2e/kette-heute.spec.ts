@@ -333,6 +333,7 @@ async function pruefeChronik(seite: Page, projekt: string): Promise<void> {
   await expect(seite.locator('[data-protokoll="schutz_verdient"]')).toBeVisible();
   await eingesetzt.click();
   await expect(seite.getByRole('dialog')).toHaveCount(0);
+  await expect(seite.locator('.dialog-lage')).toHaveCount(0);
   await ohneSeitlichenUeberlauf(seite);
   await bild(seite, `${projekt}-chronik`);
 
@@ -745,7 +746,11 @@ async function tragHeuteEin(seite: Page): Promise<void> {
     break;
   }
   expect(gewaehlt).toBe(true);
-  await dialog.getByRole('button', { name: '15 Min', exact: true }).click();
+  const viertel = dialog.getByRole('button', { name: '15 Min', exact: true });
+  if ((await viertel.getAttribute('aria-pressed')) !== 'true') {
+    await viertel.click();
+  }
+  await expect(viertel).toHaveAttribute('aria-pressed', 'true');
   await dialog.getByRole('button', { name: /Eintragen/ }).click();
   await expect(dialog).toBeHidden();
 }

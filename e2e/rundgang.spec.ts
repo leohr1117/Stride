@@ -287,10 +287,10 @@ test('Beschriftungen folgen der Sprache', async ({ page }) => {
     const meilenstein = dialog.getByRole('switch', { name: 'Milestone' });
     if (await meilenstein.count()) {
       await meilenstein.click();
-      await expect(dialog.getByRole('button', { name: /about \+.*milestone/ })).toBeVisible();
+      await expect(dialog.getByRole('button', { name: /\+ milestone/ })).toBeVisible();
       await meilenstein.click();
     }
-    await expect(dialog.getByRole('button', { name: /\+ *\d+ XP, plus chain/ })).toBeVisible();
+    await expect(dialog.getByRole('button', { name: /\+\d+ XP/ })).toBeVisible();
     await page.keyboard.press('Escape');
     expect(await seitenrand(page)).toEqual([]);
   } finally {
@@ -321,7 +321,11 @@ test('Eintrag anlegen und löschen', async ({ page }) => {
     await page.getByRole('button', { name: 'Eintrag loggen' }).click();
     const dialog = page.getByRole('dialog', { name: 'Was hast du getan?' });
     await dialog.getByRole('button', { name: vorlage.name, exact: true }).click();
-    await dialog.getByRole('button', { name: '1 Std', exact: true }).click();
+    const stunde = dialog.getByRole('button', { name: '1 Std', exact: true });
+    if ((await stunde.getAttribute('aria-pressed')) !== 'true') {
+      await stunde.click();
+    }
+    await expect(stunde).toHaveAttribute('aria-pressed', 'true');
     await dialog.getByRole('button', { name: 'Mehr', exact: true }).click();
     const schalter = dialog.getByRole('switch', { name: 'Meilenstein' });
     if (await schalter.count()) {
@@ -330,8 +334,8 @@ test('Eintrag anlegen und löschen', async ({ page }) => {
       await schalter.click();
     }
     await dialog.locator('textarea').last().fill(notiz);
-    await expect(dialog.getByRole('button', { name: /Eintragen · \+\d+ XP, plus Kette/ })).toBeVisible();
-    await dialog.getByRole('button', { name: /Eintragen · \+\d+ XP, plus Kette/ }).click();
+    await expect(dialog.getByRole('button', { name: /Eintragen \+\d+ XP/ })).toBeVisible();
+    await dialog.getByRole('button', { name: /Eintragen \+\d+ XP/ }).click();
     await expect(dialog).toHaveCount(0);
     const neue = idsMitNotiz(await chronik(page), notiz).filter((id) => fremde === null || !fremde.has(id));
     if (neue.length !== 1) {

@@ -5,6 +5,7 @@ import {
   effektStufe,
   groessterEffekt,
   groesstesFeierZiel,
+  projektAbschlussGroesse,
   ketteDarfSichBewegen,
   ketteMoment,
   ketteMomentGroesse,
@@ -52,6 +53,11 @@ describe('effekte', () => {
     expect(groesstesFeierZiel(['klein', 'mittel'], false)).toBe('meldung');
     expect(groesstesFeierZiel(['mittel'], true)).toBe('aufstieg');
     expect(groesstesFeierZiel([], false)).toBeNull();
+    expect(projektAbschlussGroesse()).toBe('gross');
+    expect(groesstesFeierZiel(['mittel'], false, true)).toBe('abschluss');
+    expect(groesstesFeierZiel(['mittel'], true, true)).toBe('abschluss');
+    expect(effektDarfSichBewegen(projektAbschlussGroesse(), ['mittel'])).toBe(true);
+    expect(effektDarfSichBewegen(projektAbschlussGroesse(), ['gross'])).toBe(true);
   });
 
   it('lässt die Flamme bei genau einem Tag mehr zucken und bei 7, 30 und 100 einen größeren Moment machen', () => {

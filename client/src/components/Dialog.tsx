@@ -7,6 +7,7 @@ import { InfoHinweis } from '../ui/Info.tsx';
 import { Knopf } from '../ui/index.ts';
 
 const offeneDialoge: symbol[] = [];
+let fremdeInert = 0;
 const AUSBLENDEN_MS = 180;
 const ZUG_SCHWELLE = 96;
 const FOKUS =
@@ -21,7 +22,6 @@ interface VerlaufDialog {
 
 const verlauf: VerlaufDialog[] = [];
 let laufnummer = 0;
-let eigenesPop = false;
 
 function istOberster(kennung: symbol): boolean {
   return offeneDialoge[offeneDialoge.length - 1] === kennung;
@@ -40,6 +40,8 @@ function dialogId(zustand: unknown): string | null {
   return typeof id === 'string' ? id : null;
 }
 
+let letzteGeschriebeneId: string | null = typeof history === 'undefined' ? null : dialogId(history.state);
+
 function schreibeDialog(id: string, ersetzen: boolean): void {
   const basis = (history.state ?? {}) as Record<string, unknown>;
   const zustand = { ...basis, dialog: id };
@@ -48,35 +50,147 @@ function schreibeDialog(id: string, ersetzen: boolean): void {
   } else {
     history.pushState(zustand, '');
   }
+  letzteGeschriebeneId = id;
 }
 
 function syncInert(): void {
   const wurzel = document.getElementById('root');
   if (wurzel) {
-    wurzel.inert = offeneDialoge.length > 0;
+    wurzel.inert = offeneDialoge.length > 0 || fremdeInert > 0;
   }
 }
 
-function beiPop(ereignis: PopStateEvent): void {
-  if (eigenesPop) {
-    eigenesPop = false;
-    ereignis.stopImmediatePropagation();
-    const id = dialogId(history.state);
-    if (id !== null && !verlauf.some((eintrag) => eintrag.id === id)) {
-      eigenesPop = true;
-      history.back();
-    }
-    return;
-  }
+export function halteSeiteStill(): () => void {
+  fremdeInert += 1;
+  syncInert();
+  return () => {
+    fremdeInert = Math.max(0, fremdeInert - 1);
+    syncInert();
+  };
+}
+
+let eigeneRueckwege = 0;
+let schichtZaehler = 0;
+let schichtBeimRueckweg = 0;
+const ruheWarte: Array<() => void> = [];
+
+function idNummer(id: string): number {
+  const zahl = Number(id.slice(1));
+  return Number.isFinite(zahl) ? zahl : 0;
+}
+
+function neuereSchichtAls(id: string): VerlaufDialog | null {
   const oben = verlauf[verlauf.length - 1];
-  if (oben && dialogId(history.state) !== oben.id && location.href === oben.href) {
-    ereignis.stopImmediatePropagation();
-    oben.schliessen();
+  if (!oben || idNummer(oben.id) <= idNummer(id)) {
+    return null;
+  }
+  return oben;
+}
+
+function stelleObenWiederHer(oben: VerlaufDialog): void {
+  if (location.href !== oben.href || dialogId(history.state) === oben.id) {
     return;
   }
-  if (!oben && dialogId(history.state) !== null) {
-    ereignis.stopImmediatePropagation();
-    history.back();
+  const gelandet = dialogId(history.state);
+  schreibeDialog(oben.id, gelandet !== null && !verlauf.some((eintrag) => eintrag.id === gelandet));
+}
+
+function verlaufIstRuhig(): boolean {
+  return verlauf.length === 0 && eigeneRueckwege === 0 && dialogId(history.state) === null;
+}
+
+function meldeRuhe(): void {
+  if (!verlaufIstRuhig() || ruheWarte.length === 0) {
+    return;
+  }
+  const wartende = ruheWarte.splice(0, ruheWarte.length);
+  queueMicrotask(() => {
+    for (const fn of wartende) {
+      if (!verlaufIstRuhig()) {
+        ruheWarte.push(fn);
+        continue;
+      }
+      fn();
+    }
+  });
+}
+
+export function nachRuhigemVerlauf(dann: () => void): () => void {
+  if (verlaufIstRuhig()) {
+    dann();
+    return () => {};
+  }
+  ruheWarte.push(dann);
+  return () => {
+    const index = ruheWarte.indexOf(dann);
+    if (index >= 0) {
+      ruheWarte.splice(index, 1);
+    }
+  };
+}
+
+function drainDarfWeiter(): boolean {
+  return verlauf.length === 0 && schichtZaehler === schichtBeimRueckweg;
+}
+
+function eigenerRueckweg(): void {
+  eigeneRueckwege += 1;
+  schichtBeimRueckweg = schichtZaehler;
+  history.back();
+}
+
+export function verlaufEintragZurueck(): void {
+  eigenerRueckweg();
+}
+
+function verlaufZurueck(id: string): void {
+  queueMicrotask(() => {
+    if (dialogId(history.state) !== id || neuereSchichtAls(id)) {
+      meldeRuhe();
+      return;
+    }
+    eigenerRueckweg();
+  });
+}
+
+function beiPop(ereignis: PopStateEvent): void {
+  try {
+    if (eigeneRueckwege > 0) {
+      eigeneRueckwege -= 1;
+      ereignis.stopImmediatePropagation();
+      letzteGeschriebeneId = dialogId(history.state);
+      const oben = verlauf[verlauf.length - 1];
+      const gelandet = letzteGeschriebeneId;
+      if (oben && gelandet !== oben.id && location.href === oben.href) {
+        stelleObenWiederHer(oben);
+        return;
+      }
+      if (gelandet !== null && !verlauf.some((eintrag) => eintrag.id === gelandet) && drainDarfWeiter()) {
+        eigenerRueckweg();
+      }
+      return;
+    }
+    const verlassen = letzteGeschriebeneId;
+    letzteGeschriebeneId = dialogId(history.state);
+    const oben = verlauf[verlauf.length - 1];
+    const gelandet = letzteGeschriebeneId;
+    if (oben && gelandet !== oben.id && location.href === oben.href) {
+      ereignis.stopImmediatePropagation();
+      if (verlassen === oben.id) {
+        oben.schliessen();
+        return;
+      }
+      stelleObenWiederHer(oben);
+      return;
+    }
+    if (!oben && gelandet !== null) {
+      ereignis.stopImmediatePropagation();
+      if (drainDarfWeiter()) {
+        eigenerRueckweg();
+      }
+    }
+  } finally {
+    meldeRuhe();
   }
 }
 
@@ -331,7 +445,7 @@ function DialogSchicht({
   const rolle = art === 'warnung' ? 'alertdialog' : 'dialog';
 
   return (
-    <div className={`dialog-lage fixed inset-0 z-[90] ${eingabe ? '' : 'pointer-events-none'}`}>
+    <div className={`dialog-lage fixed inset-0 z-[90] ${anwesend ? 'dialog-offen' : ''} ${eingabe ? '' : 'pointer-events-none'}`}>
       <div
         className={`dialog-scrim absolute inset-0 transition-opacity duration-150 ${anwesend ? 'opacity-100' : 'opacity-0'}`}
         onPointerDown={(ereignis) => {
@@ -422,6 +536,7 @@ function DialogSchicht({
 }
 
 function verlaufOeffnen(schliessen: () => void): { kennung: symbol; raeumen: () => void } {
+  schichtZaehler += 1;
   const kennung = Symbol('dialog');
   const id = `d${(laufnummer += 1)}`;
   const eintrag: VerlaufDialog = {
@@ -448,15 +563,10 @@ function verlaufOeffnen(schliessen: () => void): { kennung: symbol; raeumen: () 
       }
       syncInert();
       if (eintrag.vomVerlauf) {
+        meldeRuhe();
         return;
       }
-      queueMicrotask(() => {
-        if (dialogId(history.state) !== id) {
-          return;
-        }
-        eigenesPop = true;
-        history.back();
-      });
+      verlaufZurueck(id);
     },
   };
 }
@@ -601,15 +711,10 @@ export function Dialog({
         }
       }
       if (eintrag.vomVerlauf) {
+        meldeRuhe();
         return;
       }
-      queueMicrotask(() => {
-        if (dialogId(history.state) !== id) {
-          return;
-        }
-        eigenesPop = true;
-        history.back();
-      });
+      verlaufZurueck(id);
     };
   }, [offen]);
 

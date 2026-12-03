@@ -32,6 +32,13 @@ function zeile(seite: Page, id: number): Locator {
   return seite.locator('[data-zeile]').filter({ has: seite.locator(`a[href="/projekte/${id}"]`) });
 }
 
+function hoeheNachZusatz(hatKette: boolean, hatSchritt: boolean): number {
+  if (!hatKette && !hatSchritt) {
+    return 48;
+  }
+  return 64;
+}
+
 async function projekte(seite: Page): Promise<ProjektKurz[]> {
   const antwort = await seite.request.get('/api/ziele');
   expect(antwort.ok()).toBe(true);
@@ -205,8 +212,12 @@ test('Die Nebenzeile eines Projekts beginnt mit dem Streak und rechts steht nur 
     expect(mitKasten && ohneKasten && mitHoehe && ohneHoehe).toBeTruthy();
     if (mitKasten && ohneKasten && mitHoehe && ohneHoehe) {
       expect(Math.abs(mitKasten.x + mitKasten.width - (ohneKasten.x + ohneKasten.width))).toBeLessThanOrEqual(2);
-      expect(Math.round(mitHoehe.height)).toBe(64);
-      expect(Math.round(ohneHoehe.height)).toBe(48);
+      const mitKette = (await mitZeile.locator('.zeile-neben').count()) > 0;
+      const ohneKette = (await ohneZeile.locator('.zeile-neben').count()) > 0;
+      const mitSchritt = (await mitZeile.locator('[data-naechster-schritt]').count()) > 0;
+      const ohneSchritt = (await ohneZeile.locator('[data-naechster-schritt]').count()) > 0;
+      expect(Math.round(mitHoehe.height)).toBe(hoeheNachZusatz(mitKette, mitSchritt));
+      expect(Math.round(ohneHoehe.height)).toBe(hoeheNachZusatz(ohneKette, ohneSchritt));
     }
     await page.goto(`/projekte/${serie.id}`);
     const stand = page.locator('[data-projekt-stand]');

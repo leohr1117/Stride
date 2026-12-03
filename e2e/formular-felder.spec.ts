@@ -247,7 +247,7 @@ test('Projekt-Investition bleibt im Blatt', async ({ page }, testInfo) => {
 
 async function symbolZeile(dialog: Locator): Promise<Locator> {
   await expect(dialog).toHaveCSS('opacity', '1');
-  await expect(dialog.locator('.grid-cols-8')).toHaveCount(0);
+  await expect(dialog.locator('[data-symbol-raster]')).toHaveCount(0);
   const zeile = dialog.getByRole('combobox', { name: /^Symbol · / });
   await expect(zeile).toBeVisible();
   await zeile.scrollIntoViewIfNeeded();
@@ -279,19 +279,17 @@ test('Symbolwahl ist eine Zeile, das Raster liegt im Blatt', async ({ page }, te
   await zeileTaetigkeit.click();
   const raster = page.getByRole('dialog', { name: 'Symbol', exact: true });
   await expect(raster).toBeVisible();
-  await expect(raster.locator('.grid-cols-8')).toBeVisible();
-  const sparkles = raster.getByRole('gridcell', { name: 'sparkles', exact: true });
-  await expect(sparkles).toBeFocused();
+  await expect(raster.locator('[data-symbol-raster]')).toBeVisible();
+  await expect(raster.getByRole('gridcell', { name: 'sparkles', exact: true })).toHaveCount(0);
+  const hantel = raster.getByRole('gridcell', { name: 'Hantel', exact: true });
+  await expect(hantel).toBeFocused();
   await page.keyboard.press('ArrowRight');
-  const flame = raster.getByRole('gridcell', { name: 'flame', exact: true });
-  await expect(flame).toBeFocused();
-  await page.keyboard.press('ArrowDown');
-  const lightbulb = raster.getByRole('gridcell', { name: 'lightbulb', exact: true });
-  await expect(lightbulb).toBeFocused();
+  const fahrrad = raster.getByRole('gridcell', { name: 'Fahrrad', exact: true });
+  await expect(fahrrad).toBeFocused();
   await page.keyboard.press('Enter');
   await expect(raster).toBeHidden();
-  await expect(zeileTaetigkeit.locator('.lucide-lightbulb')).toBeVisible();
-  await expect(taetigkeit.locator('.grid-cols-8')).toHaveCount(0);
+  await expect(zeileTaetigkeit.locator('.lucide-bike')).toBeVisible();
+  await expect(taetigkeit.locator('[data-symbol-raster]')).toHaveCount(0);
   await taetigkeit.getByRole('button', { name: 'Schließen' }).click();
   await expect(taetigkeit).toBeHidden();
 
@@ -312,7 +310,7 @@ test('Symbolwahl ist eine Zeile, das Raster liegt im Blatt', async ({ page }, te
   await bild(basis, 'd19-basis');
   await zeileBasis.click();
   const basisRaster = page.getByRole('dialog', { name: 'Symbol', exact: true });
-  await basisRaster.getByRole('gridcell', { name: 'leaf', exact: true }).click();
+  await basisRaster.getByRole('gridcell', { name: 'Blatt', exact: true }).click();
   await expect(basisRaster).toBeHidden();
   await expect(zeileBasis.locator('.lucide-leaf')).toBeVisible();
   await basis.getByRole('button', { name: 'Schließen' }).click();
@@ -344,7 +342,7 @@ test('Symbolwahl ist eine Zeile, das Raster liegt im Blatt', async ({ page }, te
       const ohne = page.getByRole('dialog', { name: 'Körper', exact: true });
       await expect(ohne).toHaveCSS('opacity', '1');
       await expect(ohne.getByRole('heading', { name: 'Verfall' })).toHaveCount(0);
-      await expect(ohne.locator('.grid-cols-8')).toHaveCount(0);
+      await expect(ohne.locator('[data-symbol-raster]')).toHaveCount(0);
       const felder = ohne.locator('.formular-felder');
       const ueberhang = await felder.evaluate((element) => element.scrollHeight - element.clientHeight);
       expect(ueberhang).toBeLessThanOrEqual(1);

@@ -1,6 +1,34 @@
 /** Changelog-Punkte, wortgenau wie in versionen.ts. Seiten werden einzeln übersetzt. */
 export const PAARE = [
   [
+    'Wupo hat ein neues Aussehen. Heute, Eintrag, Ziele, Profil, Verlauf und Mehr sind neu gestaltet.',
+    'Wupo has a new look. Today, entry, goals, profile, history and More have been redesigned.',
+  ],
+  [
+    'Der Verlauf zeigt einen Wochenvergleich.',
+    'History shows a weekly comparison.',
+  ],
+  [
+    'Serien, Meilensteine und sinkende Level haben ruhige Effekte. Die Stärke der Effekte lässt sich einstellen, und die Einstellung für reduzierte Bewegung wird beachtet.',
+    'Streaks, milestones and falling levels have calm effects. You can set how strong the effects are, and the reduced motion setting is respected.',
+  ],
+  [
+    'Beim nächsten Eintrag sind Tätigkeit und Dauer schon wie beim letzten Mal ausgefüllt.',
+    'On your next entry, activity and duration are already filled in as last time.',
+  ],
+  [
+    'Ein Fähigkeitsknoten kann ein eigenes Symbol haben.',
+    'A skill node can have its own symbol.',
+  ],
+  [
+    'Visionen und Organisationen lassen sich einklappen.',
+    'Visions and organizations can be collapsed.',
+  ],
+  [
+    'Der Ring einer Vision füllt sich nach abgeschlossenen Projekten und erreichten Meilensteinen.',
+    'The ring of a vision fills after completed projects and reached milestones.',
+  ],
+  [
     'Im Kontaktformular ist die E-Mail-Adresse optional. Ohne sie ist keine Antwort möglich.',
     'In the contact form, the email address is optional. Without it, no reply is possible.',
   ],

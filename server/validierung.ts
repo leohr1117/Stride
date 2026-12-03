@@ -287,6 +287,7 @@ export const knotenSchema = z.object({
   titel: pflichtText('Der Titel', GRENZEN.nameMax),
   beschreibung: freiText('Die Beschreibung', GRENZEN.beschreibungMax),
   elternId: optionaleId,
+  icon: z.enum(ICONS).nullable().optional(),
 });
 export const knotenAenderungSchema = knotenSchema.omit({ elternId: true }).partial();
 
@@ -320,6 +321,10 @@ const idListe = z.preprocess((wert) => {
   const teile = roh.map((eintrag) => eintrag.trim()).filter(Boolean);
   return teile.length > 0 ? teile : undefined;
 }, z.array(id).optional());
+
+export const eintragZuletztSchema = z.object({
+  projektId: id.optional(),
+});
 
 export const eintragAbfrageSchema = z.object({
   visionId: id.optional(),

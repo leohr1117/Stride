@@ -18,6 +18,8 @@ const TITEL_ALT = 'min-w-0 text-base leading-6 break-words';
 const TITEL_NEU = 'zeile-titel text-base min-w-0 overflow-hidden text-ellipsis whitespace-nowrap';
 const NEBEN_ALT = 'truncate text-[13px] leading-[18px] text-leise';
 const NEBEN_NEU = 'zeile-neben truncate text-[13px] leading-[18px] text-leise';
+const UNTER_ALT = 'truncate text-[13px] leading-[18px] text-leise';
+const UNTER_NEU = 'zeile-naechstes block min-w-0 max-w-full truncate text-[13px] leading-[18px] text-leise';
 const WERT_ALT = 'max-w-40 truncate text-right text-[15px] leading-5 text-leise';
 const WERT_NEU = 'zeile-wert zahl max-w-40 shrink-0 truncate text-right text-[15px] leading-5 text-leise';
 const RAHMEN_ALT = 'zeile relative flex min-h-12 items-center gap-3 px-4 py-3';
@@ -113,6 +115,7 @@ export function Zeile({
   symbolKlasse,
   listenEinzug,
   neben,
+  unterzeile,
   typ,
   id,
   className = '',
@@ -134,6 +137,7 @@ export function Zeile({
   symbolKlasse?: string;
   listenEinzug?: string;
   neben?: ReactNode;
+  unterzeile?: ReactNode;
   typ?: ZeilenArt;
   id?: string;
   className?: string;
@@ -149,7 +153,7 @@ export function Zeile({
     <div
       id={id}
       data-zeile={art}
-      data-zeilen={dicht ? (neben ? '2' : '1') : undefined}
+      data-zeilen={dicht ? (neben || unterzeile ? '2' : '1') : undefined}
       data-hat-menue={dicht && menue ? '' : undefined}
       aria-disabled={deaktiviert ? true : undefined}
       style={einzug}
@@ -189,6 +193,14 @@ export function Zeile({
             </span>
           ) : null}
         </span>
+        {unterzeile ? (
+          <span
+            className={deaktiviert ? `${dicht ? UNTER_NEU : UNTER_ALT} opacity-60` : dicht ? UNTER_NEU : UNTER_ALT}
+            data-naechster-schritt=""
+          >
+            {unterzeile}
+          </span>
+        ) : null}
         {neben ? (
           <span className={deaktiviert ? `${dicht ? NEBEN_NEU : NEBEN_ALT} opacity-60` : dicht ? NEBEN_NEU : NEBEN_ALT}>{neben}</span>
         ) : null}

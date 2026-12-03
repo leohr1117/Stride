@@ -1,6 +1,7 @@
 import type { AttributTyp } from './begriffe.ts';
 import { istTypAktiv, type Funktionen } from './funktionen.ts';
-import { tageZwischen } from './kette.ts';
+import { kettenLaenge, tageZwischen } from './kette.ts';
+import { momentumFuerSerie } from './momentum.ts';
 import { berechneLevel, LEVEL_KURVEN, xpBisLevel } from './level.ts';
 
 export const BASIS_XP = {
@@ -250,13 +251,111 @@ export function verteileTaetigkeit(xp: number, gewichte: Gewicht[], fest: boolea
   return verteileNachGewichten(gesamt, gewichte);
 }
 
-/** Summe der Attribut-XP. Gleiche Rundung wie die Buchung, ohne Momentum, Abzüge und Boni. */
-export function vorschauXp(stunden: number | null, gewichte: Gewicht[], fest: boolean): number {
+export interface VorschauErschoepfung {
+  zielId: number | null;
+  faktor: number;
+}
+
+export interface VorschauLage {
+  kettenLaenge: number;
+  erschoepfung: readonly VorschauErschoepfung[];
+}
+
+export interface VorschauStand {
+  heuteErfasst: boolean;
+  serie: { laenge: number };
+}
+
+const LEERE_LAGE: VorschauLage = { kettenLaenge: 0, erschoepfung: [] };
+
+function produkt(regeln: readonly VorschauErschoepfung[], zielId: number | null): number {
+  let faktor = 1;
+  for (const regel of regeln) {
+    if (regel.faktor < 1 && regel.zielId === zielId) {
+      faktor *= regel.faktor;
+    }
+  }
+  return faktor;
+}
+
+/** Momentum mal allgemeine Erschöpfung. Kettenlänge 0 ist Faktor 1. */
+export function vorschauFaktor(lage: VorschauLage = LEERE_LAGE): number {
+  return momentumFuerSerie(Math.max(0, lage.kettenLaenge)) * produkt(lage.erschoepfung, null);
+}
+
+/** Summe der Attribut-XP. Gleiche Rundung wie die Buchung, mit Kette und Erschöpfung, ohne Abzüge und Boni. */
+export function vorschauXp(
+  stunden: number | null,
+  gewichte: Gewicht[],
+  fest: boolean,
+  lage: VorschauLage = LEERE_LAGE,
+): number {
+  const xp = eintragXp(stunden, vorschauFaktor(lage));
   let summe = 0;
-  for (const anteil of verteileTaetigkeit(basisXp(stunden), gewichte, fest)) {
-    summe += anteil.xp;
+  for (const anteil of verteileTaetigkeit(xp, gewichte, fest)) {
+    summe += Math.round(anteil.xp * produkt(lage.erschoepfung, anteil.attributId));
   }
   return summe;
+}
+
+/** Länge, die ein Eintrag heute an die Kette hängt. Aus ist 0, ein erster Tag ist 1. */
+export function vorschauKettenlaenge(stand: VorschauStand, streakAn: boolean): number {
+  if (!streakAn) {
+    return 0;
+  }
+  if (stand.heuteErfasst) {
+    return Math.max(0, stand.serie.laenge);
+  }
+  if (stand.serie.laenge > 0) {
+    return stand.serie.laenge + 1;
+  }
+  return 1;
+}
+
+function juengsterTag(tage: readonly string[], bis: string): string | null {
+  let juengster: string | null = null;
+  for (const tag of tage) {
+    if (tag <= bis && (juengster === null || tag > juengster)) {
+      juengster = tag;
+    }
+  }
+  return juengster;
+}
+
+/** Heute über die Serie. Ein früherer Tag in der Kette zieht die späteren Tage ab, sonst mindestens 1. */
+export function vorschauKettenlaengeAm(
+  tag: string,
+  heute: string,
+  stand: VorschauStand,
+  aktiveTage: readonly string[],
+  streakAn: boolean,
+): number {
+  if (tag === '' || tag >= heute) {
+    return vorschauKettenlaenge(stand, streakAn);
+  }
+  const ende = stand.heuteErfasst ? heute : juengsterTag(aktiveTage, heute);
+  const laengeEnde = Math.max(0, stand.serie.laenge);
+  const bekannt = ende === null ? aktiveTage : aktiveTage.filter((eintrag) => eintrag <= ende);
+  const sichtbarEnde = ende === null ? 0 : kettenLaenge(bekannt, ende);
+  const bisTag = kettenLaenge(bekannt, tag);
+  if (bisTag > 0 && sichtbarEnde > 0 && laengeEnde > 0) {
+    return laengeEnde - sichtbarEnde + bisTag;
+  }
+  const neu = kettenLaenge([...bekannt, tag], tag);
+  return neu > 0 ? neu : 1;
+}
+
+/** Volle Eintrags-XP, wenn kein Gewicht über 0 liegt. Sonst die Attributsumme. */
+export function vorschauBetrag(
+  stunden: number | null,
+  gewichte: readonly Gewicht[],
+  fest: boolean,
+  lage: VorschauLage = LEERE_LAGE,
+): number {
+  if (!gewichte.some((eintrag) => eintrag.gewicht > 0)) {
+    return eintragXp(stunden, vorschauFaktor(lage));
+  }
+  return vorschauXp(stunden, [...gewichte], fest, lage);
 }
 
 /** Wie die Buchung: Attribut nicht archiviert, Typ aktiv, Gewicht über 0. */

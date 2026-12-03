@@ -131,6 +131,7 @@ test('Verlauf zeigt die Zahlung und die Rückbuchung', async ({ page }, testInfo
     await expect(dialog).toBeHidden();
 
     if (testInfo.project.name === 'desktop') {
+      await zeile.scrollIntoViewIfNeeded();
       await zeile.evaluate((element) => {
         element.style.boxSizing = 'border-box';
         element.style.width = 'var(--inhalt-max)';
@@ -154,9 +155,49 @@ test('Verlauf zeigt die Zahlung und die Rückbuchung', async ({ page }, testInfo
             element.style.top = `${-oben}px`;
           }
         }
+        // Test-only Headless-Anpassung: 16-px-Platzhalter unter der einzelnen Zeile und 15-px-Verengung von .min-h-dvh. Headless blendet die Leiste aus. 15 px ist die klassische Leistenbreite, 16 px legt den unteren Radius aus dem Ausschnitt.
+        const flaeche = element.closest('[data-flaeche]');
+        if (flaeche instanceof HTMLElement && element.nextElementSibling === null) {
+          const platz = document.createElement('div');
+          platz.style.height = '16px';
+          flaeche.append(platz);
+        }
+        const schale = document.querySelector('.min-h-dvh');
+        if (schale instanceof HTMLElement) {
+          schale.style.width = `${document.documentElement.clientWidth - 15}px`;
+        }
       });
+      const lage = await zeile.evaluate((element) => {
+        const zeileKasten = element.getBoundingClientRect();
+        let knoten = element.parentElement;
+        let karte = null;
+        while (knoten) {
+          const rahmen = knoten.getBoundingClientRect();
+          const randLinks = Number.parseFloat(getComputedStyle(knoten).borderLeftWidth);
+          if (Math.round(rahmen.width) === 720 && randLinks > 0) {
+            karte = { x: rahmen.x, width: rahmen.width };
+            break;
+          }
+          knoten = knoten.parentElement;
+        }
+        return { karte, zeileY: zeileKasten.y };
+      });
+      if (!lage.karte) {
+        throw new Error('Abbruch: 720-px-Karte fehlt.');
+      }
+      console.log(`Geometrie karte.x=${lage.karte.x} karte.width=${lage.karte.width} zeile.y=${lage.zeileY}`);
+      await page.screenshot({
+        path: `tmp-test/investition-verlauf/${testInfo.project.name}-zeile.png`,
+        clip: {
+          x: Math.round(lage.karte.x),
+          y: Math.round(lage.zeileY),
+          width: 721,
+          height: 64,
+        },
+      });
+    } else {
+      await zeile.screenshot({ path: `tmp-test/investition-verlauf/${testInfo.project.name}-zeile.png` });
     }
-    await zeile.screenshot({ path: `tmp-test/investition-verlauf/${testInfo.project.name}-zeile.png` });
 
     const geloescht = page.locator('[data-buchung-art="geloescht"]', { hasText: `+${BETRAG} XP · Investition gelöscht` });
     const vorher = await geloescht.count();
