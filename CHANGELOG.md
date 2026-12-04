@@ -1,5 +1,11 @@
 # Änderungsprotokoll
 
+## 4.3.1
+
+### Geändert
+
+- Das App-Icon von Wupo ist neu.
+
 ## 4.3.0
 
 ### Hinzugefügt

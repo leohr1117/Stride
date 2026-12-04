@@ -17,6 +17,18 @@ export interface Versionseintrag {
 
 export const VERSIONEN: readonly Versionseintrag[] = [
   {
+    version: '4.3.1',
+    seiten: 'App-Icon',
+    abschnitte: [
+      {
+        titel: 'Geändert',
+        punkte: [
+          'Das App-Icon von Wupo ist neu.',
+        ],
+      },
+    ],
+  },
+  {
     version: '4.3.0',
     seiten: 'Heute, Ziele, Profil, Chronik, Mehr',
     abschnitte: [

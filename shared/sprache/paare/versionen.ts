@@ -1,6 +1,10 @@
 /** Changelog-Punkte, wortgenau wie in versionen.ts. Seiten werden einzeln übersetzt. */
 export const PAARE = [
   [
+    'Das App-Icon von Wupo ist neu.',
+    'The Wupo app icon is new.',
+  ],
+  [
     'Wupo hat ein neues Aussehen. Heute, Eintrag, Ziele, Profil, Verlauf und Mehr sind neu gestaltet.',
     'Wupo has a new look. Today, entry, goals, profile, history and More have been redesigned.',
   ],
