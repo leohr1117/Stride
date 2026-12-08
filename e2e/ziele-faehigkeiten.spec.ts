@@ -13,6 +13,7 @@ interface ProjektZeile {
   investitionRessourcen: boolean;
   investitionGroesse: number;
   geschafftAm: string | null;
+  kette: { laenge: number; angeknackst: boolean };
 }
 
 interface KnotenZeile {
@@ -157,14 +158,22 @@ test('Abgeschlossen bleibt in der Kopfzeile', async ({ page }, testInfo) => {
     await expect(link).not.toContainText('Abgeschlossen');
     await expect(link).not.toContainText(/Eintr/);
     await expect(link.locator('.zeile-titel')).not.toContainText('Abgeschlossen');
-    if ((await neben.count()) > 0) {
-      await expect(neben).toHaveText(/^\d[\d.]* Tage(?: · angeknackst)?$/);
+    if (ziel.kette.laenge >= 2) {
+      await expect(neben).toHaveCount(1);
+      await expect(neben).toHaveText(/^\d[\d.]* Tage/);
+      if (ziel.kette.angeknackst) {
+        await expect(neben).toContainText('angeknackst');
+      } else {
+        await expect(neben).not.toContainText('angeknackst');
+      }
       const nameKasten = await name.boundingBox();
       const nebenKasten = await neben.boundingBox();
       expect(nameKasten && nebenKasten).toBeTruthy();
       if (nameKasten && nebenKasten) {
         expect(nebenKasten.y).toBeGreaterThan(nameKasten.y + nameKasten.height - 4);
       }
+    } else {
+      await expect(neben).toHaveCount(0);
     }
   } finally {
     await stelleProjekt(page, ziel.id, { geschafft: ziel.geschafftAm !== null });

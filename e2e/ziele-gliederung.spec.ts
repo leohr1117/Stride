@@ -252,20 +252,35 @@ test('Namen unter einer Vision rücken 16 px und 32 px ein, Level und Menü blei
       throw new Error('Ziele nicht geladen');
     }
     const koerper = (await antwort.json()) as {
-      projekte: { id: number; name: string; geschafftAm: string | null; standardVorlageId: number | null }[];
+      projekte: {
+        id: number;
+        name: string;
+        geschafftAm: string | null;
+        standardVorlageId: number | null;
+        kette: { laenge: number; angeknackst: boolean };
+      }[];
     };
     return koerper.projekte;
   });
   const eintrag = projekte.find((zeile) => zeile.id === Number(adresse?.split('/').pop()));
   expect(eintrag).toBeTruthy();
+  const kette = eintrag?.kette;
   const neben = projekt.locator('.zeile-neben');
   const titel = projekt.locator('.zeile-titel');
   await expect(titel).toHaveText(eintrag?.name ?? '');
   await expect(titel).not.toContainText('Abgeschlossen');
   await expect(projekt).not.toContainText('Einträge');
   await expect(projekt).not.toContainText('Vorhaben offen');
-  if ((await neben.count()) > 0) {
-    await expect(neben).toHaveText(/^\d[\d.]* Tage(?: · angeknackst)?$/);
+  if (kette !== undefined && kette.laenge >= 2) {
+    await expect(neben).toHaveCount(1);
+    await expect(neben).toHaveText(/^\d[\d.]* Tage/);
+    if (kette.angeknackst) {
+      await expect(neben).toContainText('angeknackst');
+    } else {
+      await expect(neben).not.toContainText('angeknackst');
+    }
+  } else {
+    await expect(neben).toHaveCount(0);
   }
   await ohneSeitlichenUeberlauf(page);
   await page.goto(adresse ?? '/ziele');

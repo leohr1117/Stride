@@ -17,6 +17,7 @@ interface ProjektZeile {
   investitionRessourcen: boolean;
   investitionGroesse: number;
   geschafftAm: string | null;
+  kette: { laenge: number; angeknackst: boolean };
 }
 
 interface AttributZeile {
@@ -173,9 +174,17 @@ test('Projekt abschließen aktiviert die Investition und lässt sich öffnen', a
     const marke = projektZeile.locator('.zeile-neben');
     await expect(projektZeile).not.toContainText('Abgeschlossen');
     await expect(projektZeile).not.toContainText(/Eintr/);
-    if ((await marke.count()) > 0) {
-      await expect(marke).toHaveText(/^\d[\d.]* Tage(?: · angeknackst)?$/);
+    if (ziel.kette.laenge >= 2) {
+      await expect(marke).toHaveCount(1);
+      await expect(marke).toHaveText(/^\d[\d.]* Tage/);
+      if (ziel.kette.angeknackst) {
+        await expect(marke).toContainText('angeknackst');
+      } else {
+        await expect(marke).not.toContainText('angeknackst');
+      }
       await expect(marke).toHaveClass(/text-leise/);
+    } else {
+      await expect(marke).toHaveCount(0);
     }
     await expect(projektZeile.locator('.zeile-titel')).toHaveText(ziel.name);
     await expect(projektZeile.locator('.zeile-titel')).not.toContainText('Abgeschlossen');
